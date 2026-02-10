@@ -7,7 +7,7 @@
 
 set -e
 
-# 颜色输出
+# 颜色
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -23,7 +23,7 @@ print_error() { echo -e "${RED}✗${NC} $1"; }
 SHARP_REPO="https://github.com/apple/ml-sharp.git"
 SHARP_DIR="ml-sharp"
 
-# 获取脚本所在目录
+# 获取脚本目录
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
@@ -38,10 +38,10 @@ detect_os() {
         CYGWIN*|MINGW*|MSYS*) OS="windows";;
     esac
     
-    echo "检测到系统: $OS ($ARCH)"
+    echo "检测到系统 (Detected): $OS ($ARCH)"
 }
 
-# 检测 Python
+# 检查 Python (详细指引)
 check_python() {
     print_step "检查 Python 环境..."
     
@@ -49,18 +49,52 @@ check_python() {
         if command -v $cmd &> /dev/null; then
             PYTHON_CMD=$cmd
             PYTHON_VERSION=$($cmd --version 2>&1 | awk '{print $2}')
-            break
+            PYTHON_MAJOR=$(echo $PYTHON_VERSION | cut -d. -f1)
+            PYTHON_MINOR=$(echo $PYTHON_VERSION | cut -d. -f2)
+            
+            # 检查版本 >= 3.10
+            if [ "$PYTHON_MAJOR" -ge 3 ] && [ "$PYTHON_MINOR" -ge 10 ]; then
+                break
+            else
+                print_warning "找到 Python $PYTHON_VERSION，但需要 3.10+"
+                PYTHON_CMD=""
+            fi
         fi
     done
     
     if [ -z "$PYTHON_CMD" ]; then
-        print_error "未找到 Python！请先安装 Python 3.10+"
+        print_error "未找到 Python 3.10+！"
         echo ""
-        echo "安装方法:"
+        echo "╔══════════════════════════════════════════════════════════════╗"
+        echo "║           请安装 Python 3.10+ (Install Python)               ║"
+        echo "╠══════════════════════════════════════════════════════════════╣"
         if [ "$OS" == "macos" ]; then
-            echo "  brew install python@3.12"
+            echo "║  方式一 - Homebrew (推荐):                                    ║"
+            echo "║    brew install python@3.12                                   ║"
+            echo "║                                                               ║"
+            echo "║  方式二 - 官方安装包:                                          ║"
+            echo "║    https://www.python.org/downloads/                          ║"
         elif [ "$OS" == "linux" ]; then
-            echo "  sudo apt install python3.12 python3.12-venv"
+            echo "║  Ubuntu/Debian:                                               ║"
+            echo "║    sudo apt update                                            ║"
+            echo "║    sudo apt install python3.12 python3.12-venv python3-pip    ║"
+            echo "║                                                               ║"
+            echo "║  Fedora/RHEL/CentOS:                                          ║"
+            echo "║    sudo dnf install python3.12                                ║"
+            echo "║                                                               ║"
+            echo "║  Arch Linux:                                                  ║"
+            echo "║    sudo pacman -S python                                      ║"
+        fi
+        echo "╚══════════════════════════════════════════════════════════════╝"
+        exit 1
+    fi
+    
+    # 检查 venv 模块
+    if ! $PYTHON_CMD -m venv --help &> /dev/null; then
+        print_error "Python venv 模块不可用！"
+        echo ""
+        if [ "$OS" == "linux" ]; then
+            echo "请安装: sudo apt install python3-venv"
         fi
         exit 1
     fi
@@ -73,14 +107,20 @@ check_git() {
     print_step "检查 Git..."
     
     if ! command -v git &> /dev/null; then
-        print_error "未找到 Git！请先安装 Git"
+        print_error "未找到 Git！"
         echo ""
-        echo "安装方法:"
+        echo "╔══════════════════════════════════════════════════════════════╗"
+        echo "║              请安装 Git (Install Git)                        ║"
+        echo "╠══════════════════════════════════════════════════════════════╣"
         if [ "$OS" == "macos" ]; then
-            echo "  xcode-select --install"
+            echo "║  xcode-select --install                                       ║"
+            echo "║  或: brew install git                                         ║"
         elif [ "$OS" == "linux" ]; then
-            echo "  sudo apt install git"
+            echo "║  Ubuntu/Debian: sudo apt install git                          ║"
+            echo "║  Fedora/RHEL:   sudo dnf install git                          ║"
+            echo "║  Arch Linux:    sudo pacman -S git                            ║"
         fi
+        echo "╚══════════════════════════════════════════════════════════════╝"
         exit 1
     fi
     
@@ -102,6 +142,7 @@ check_cuda() {
             HAS_CUDA=false
         else
             print_warning "未检测到 NVIDIA GPU，将使用 CPU 模式"
+            print_warning "这没问题！3D 生成在 CPU 上也能正常运行"
             HAS_CUDA=false
         fi
     elif [ "$OS" == "macos" ]; then
@@ -168,31 +209,98 @@ install_dependencies() {
     # 升级 pip
     pip install --upgrade pip
     
+    # --- 检测并安装正确版本的 PyTorch ---
+    # Linux 上 PyPI 的 torch 默认包含 CUDA 支持，但有时可能安装了 CPU 版
+    CUDA_INDEX_URL=""
+    if [ "$OS" == "linux" ] && command -v nvidia-smi &> /dev/null; then
+        print_step "检测到 NVIDIA GPU，检查 PyTorch CUDA 支持..."
+        
+        if python -c "import torch; exit(0 if torch.cuda.is_available() else 1)" 2>/dev/null; then
+            print_success "PyTorch 已支持 CUDA，无需重装"
+        else
+            print_warning "当前 PyTorch 不支持 CUDA，将自动选择合适的 CUDA 版本"
+            
+            # 从 nvidia-smi 获取驱动支持的 CUDA 版本
+            DRIVER_CUDA_VER=$(nvidia-smi 2>/dev/null | grep -oP "CUDA Version: \K[0-9.]+" || echo "")
+            
+            if [ -n "$DRIVER_CUDA_VER" ]; then
+                CUDA_MAJOR=$(echo "$DRIVER_CUDA_VER" | cut -d. -f1)
+                echo "驱动支持的 CUDA 版本: $DRIVER_CUDA_VER"
+                
+                if [ "$CUDA_MAJOR" -ge 12 ] 2>/dev/null; then
+                    CUDA_INDEX_URL="https://download.pytorch.org/whl/cu124"
+                    echo "选择 PyTorch CUDA 12.4 版本"
+                elif [ "$CUDA_MAJOR" -ge 11 ] 2>/dev/null; then
+                    CUDA_INDEX_URL="https://download.pytorch.org/whl/cu118"
+                    echo "选择 PyTorch CUDA 11.8 版本"
+                else
+                    print_warning "CUDA 版本过低 ($DRIVER_CUDA_VER)，将使用 CPU 模式"
+                fi
+            else
+                # 无法检测版本，使用兼容性最好的 CUDA 11.8
+                CUDA_INDEX_URL="https://download.pytorch.org/whl/cu118"
+                echo "无法检测 CUDA 版本，使用兼容性最广的 CUDA 11.8"
+            fi
+            
+            if [ -n "$CUDA_INDEX_URL" ]; then
+                echo "下载源: $CUDA_INDEX_URL"
+                if pip install torch torchvision --index-url "$CUDA_INDEX_URL" --force-reinstall; then
+                    print_success "CUDA 版 PyTorch 安装完成！"
+                else
+                    print_warning "CUDA 版 PyTorch 安装失败，将使用 CPU 版本"
+                    echo "  推理仍可工作，但速度较慢"
+                fi
+            fi
+        fi
+    fi
+    
     # 安装 ml-sharp
     print_step "安装 Sharp 核心 (这可能需要几分钟)..."
     cd "$SCRIPT_DIR/$SHARP_DIR"
     pip install -r requirements.txt
     cd "$SCRIPT_DIR"
     
-    # 安装 GUI 额外依赖
+    # --- 保护: 确保 CUDA torch 没有被 requirements.txt 覆盖 ---
+    if [ "$OS" == "linux" ] && [ -n "$CUDA_INDEX_URL" ]; then
+        if ! python -c "import torch; exit(0 if torch.cuda.is_available() else 1)" 2>/dev/null; then
+            print_warning "CUDA PyTorch 被 requirements.txt 覆盖，正在重新安装..."
+            if pip install torch torchvision --index-url "$CUDA_INDEX_URL" --force-reinstall; then
+                print_success "CUDA 版 PyTorch 重新安装完成"
+            fi
+        fi
+    fi
+    
+    # 安装 GUI 依赖
     print_step "安装 GUI 依赖..."
     pip install flask
     
     print_success "所有依赖安装完成"
 }
 
-# 创建符号链接或复制配置
+# 配置 GUI
 setup_gui() {
     print_step "配置 GUI..."
     
-    # 创建必要的目录
+    # 创建目录
     mkdir -p "$SCRIPT_DIR/inputs"
     mkdir -p "$SCRIPT_DIR/outputs"
     
-    # 如果 GUI 目录在 ml-sharp 外面，需要设置路径
-    # 这里假设 GUI 已经在当前目录
-    
     print_success "GUI 配置完成"
+}
+
+# 下载模型
+download_model() {
+    print_step "下载推理模型..."
+    
+    VENV_DIR="$SCRIPT_DIR/venv"
+    source "$VENV_DIR/bin/activate"
+    
+    if python "$SCRIPT_DIR/download_model.py"; then
+        print_success "模型准备完成"
+    else
+        print_warning "模型下载失败，首次推理时会重试下载"
+        echo "  也可稍后手动下载 (见下方提示)"
+    fi
 }
 
 # 生成 HTTPS 证书
@@ -202,7 +310,7 @@ generate_https_cert() {
     VENV_DIR="$SCRIPT_DIR/venv"
     source "$VENV_DIR/bin/activate"
     
-    # 检查 OpenSSL 是否可用
+    # 检查 OpenSSL
     if ! command -v openssl &> /dev/null; then
         print_warning "未找到 OpenSSL，跳过证书生成"
         if [ "$OS" == "macos" ]; then
@@ -210,16 +318,16 @@ generate_https_cert() {
         elif [ "$OS" == "linux" ]; then
             echo "  可通过 sudo apt install openssl 安装"
         fi
-        echo "  HTTPS 功能将不可用，陀螺仪仅本机可用"
+        echo "  HTTPS 不可用，陀螺仪功能仅限本机访问"
         return 0
     fi
     
-    # 调用 Python 脚本生成证书
+    # 生成证书
     if python "$SCRIPT_DIR/generate_cert.py"; then
         print_success "HTTPS 证书已生成"
     else
         print_warning "证书生成失败，但不影响基本功能"
-        echo "  HTTPS 功能将不可用，陀螺仪仅本机可用"
+        echo "  HTTPS 不可用，陀螺仪功能仅限本机访问"
         echo "  可稍后手动运行: python generate_cert.py"
     fi
 }
@@ -248,6 +356,9 @@ test_installation() {
         exit 1
     }
     
+    # 显示 GPU 状态
+    python -c "import torch; cuda=torch.cuda.is_available(); mps=hasattr(torch.backends,'mps') and torch.backends.mps.is_available(); device='CUDA (NVIDIA GPU)' if cuda else ('MPS (Apple GPU)' if mps else 'CPU'); print(f'推理设备: {device}')"
+    
     print_success "安装测试通过"
 }
 
@@ -258,12 +369,12 @@ show_completion() {
     echo -e "${GREEN}  Sharp GUI 安装完成!${NC}"
     echo -e "${GREEN}============================================${NC}"
     echo ""
-    echo "使用方法:"
+    echo "使用方法 (Usage):"
     echo ""
-    echo "  1. 启动 GUI:"
+    echo "  1. 启动 GUI (Start GUI):"
     echo "     ./run.sh"
     echo ""
-    echo "  2. 命令行推理:"
+    echo "  2. 命令行推理 (CLI Inference):"
     echo "     source venv/bin/activate"
     echo "     sharp predict -i input.jpg -o outputs/"
     echo ""
@@ -272,7 +383,14 @@ show_completion() {
         echo "     sharp predict -i input.jpg -o outputs/ --render"
         echo ""
     fi
-    echo "首次运行会自动下载模型 (~500MB)"
+    echo -e "${YELLOW}提示: 如果推理时提示模型缺失或下载失败，可手动下载:${NC}"
+    echo ""
+    echo "  下载地址 (任选其一):"
+    echo "    HuggingFace: https://huggingface.co/apple/Sharp/resolve/main/sharp_2572gikvuh.pt"
+    echo "    HF镜像(国内): https://hf-mirror.com/apple/Sharp/resolve/main/sharp_2572gikvuh.pt"
+    echo ""
+    echo "  下载后放到:"
+    python -c "import os; print(f'    {os.path.expanduser(\"~/.cache/torch/hub/checkpoints/sharp_2572gikvuh.pt\")}')"
     echo ""
 }
 
@@ -293,6 +411,7 @@ main() {
     create_venv
     install_dependencies
     setup_gui
+    download_model
     generate_https_cert
     test_installation
     show_completion

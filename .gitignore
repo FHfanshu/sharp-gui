@@ -21,6 +21,8 @@ outputs/
 outputs*/
 inputsbak/
 outputsbak/
+tmp/
+my-video/
 
 # Thumbnails
 .thumbnails/
@@ -48,3 +50,6 @@ Thumbs.db
 # Backup files
 *.bak
 *.zip
+
+# Agent
+.agent
