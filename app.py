@@ -7,6 +7,7 @@ import queue
 import time
 import uuid
 import shutil
+import tempfile
 import base64
 import gzip
 import numpy as np
@@ -20,6 +21,11 @@ from plyfile import PlyData
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, 'config.json')
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'))
+
+# 模型文件路径 (可选本地缓存)
+MODEL_DIR = os.path.join(BASE_DIR, 'models')
+DEFAULT_MODEL_FILENAME = 'sharp_2572gikvuh.pt'
+DEFAULT_MODEL_PATH = os.path.join(MODEL_DIR, DEFAULT_MODEL_FILENAME)
 
 # 默认文件夹
 DEFAULT_WORKSPACE_FOLDER = BASE_DIR  # 工作目录默认为应用根目录
@@ -75,6 +81,94 @@ app.config['WORKSPACE_FOLDER'] = WORKSPACE_FOLDER
 app.config['INPUT_FOLDER'] = INPUT_FOLDER
 app.config['OUTPUT_FOLDER'] = OUTPUT_FOLDER
 app.config['THUMBNAIL_FOLDER'] = THUMBNAIL_FOLDER
+
+# 默认禁止 CPU 推理，避免内存打爆导致系统卡死。
+# 如确实需要 CPU 回退，可在启动前设置 SHARP_DISABLE_CPU=0。
+DISABLE_CPU_INFERENCE = os.environ.get('SHARP_DISABLE_CPU', '1').strip() != '0'
+VALID_PRECISIONS = {'auto', 'fp32', 'fp16', 'bf16'}
+
+
+def _parse_int_env(name: str, default: int, min_value: int, max_value: int) -> int:
+    value = os.environ.get(name, '').strip()
+    if not value:
+        return default
+    try:
+        parsed = int(value)
+    except ValueError:
+        print(f"⚠️ Invalid {name}={value}, fallback to {default}")
+        return default
+    return max(min_value, min(max_value, parsed))
+
+
+DEFAULT_CUDA_INTERNAL_SIZE = _parse_int_env(
+    'SHARP_CUDA_INTERNAL_SIZE',
+    default=1536,
+    min_value=512,
+    max_value=1536,
+)
+DEFAULT_CUDA_PRECISION = os.environ.get('SHARP_CUDA_PRECISION', 'fp16').strip().lower()
+if DEFAULT_CUDA_PRECISION not in VALID_PRECISIONS:
+    print(f"⚠️ Invalid SHARP_CUDA_PRECISION={DEFAULT_CUDA_PRECISION}, fallback to fp16")
+    DEFAULT_CUDA_PRECISION = 'fp16'
+
+
+def choose_sharp_device():
+    """选择 sharp 推理设备，可通过 SHARP_DEVICE 强制覆盖。"""
+    forced = os.environ.get('SHARP_DEVICE', '').strip().lower()
+    if forced in ('cpu', 'cuda', 'mps', 'default'):
+        return forced
+
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return 'cuda'
+        if hasattr(torch, 'mps') and torch.mps.is_available():
+            return 'mps'
+        return 'cpu'
+    except Exception:
+        return 'default'
+
+
+def is_cpu_like_device(device: str) -> bool:
+    """判断是否是 CPU 回退路径。"""
+    return device in ('cpu', 'default')
+
+
+def choose_sharp_precision(device: str) -> str:
+    """选择推理精度，可通过 SHARP_PRECISION 覆盖。"""
+    forced = os.environ.get('SHARP_PRECISION', '').strip().lower()
+    if forced in VALID_PRECISIONS:
+        return forced
+
+    if device == 'cuda':
+        return DEFAULT_CUDA_PRECISION
+    return 'fp32'
+
+
+def make_friendly_error(raw_error: str) -> str:
+    """将常见报错转成更容易理解的提示。"""
+    text = (raw_error or '').lower()
+
+    oom_patterns = (
+        'defaultcpuallocator: not enough memory',
+        'out of memory',
+        'bad allocation',
+        'std::bad_alloc',
+    )
+    if any(p in text for p in oom_patterns):
+        return (
+            'Out of memory during inference. '
+            'Try enabling CUDA (install GPU PyTorch), close memory-heavy apps, '
+            'or reduce SHARP_INTERNAL_SIZE (or SHARP_CUDA_INTERNAL_SIZE) before starting the server.'
+        )
+
+    if 'torch not compiled with cuda enabled' in text:
+        return (
+            'CUDA is requested but current PyTorch build is CPU-only. '
+            'Install CUDA-enabled torch/torchvision in the venv and retry.'
+        )
+
+    return raw_error if raw_error else 'Unknown error'
 
 
 def generate_thumbnail(input_path, filename):
@@ -196,11 +290,46 @@ def worker():
             task_status[task_id]['stage'] = 'starting'
         
         # 构建命令
+        device = choose_sharp_device()
+        precision = choose_sharp_precision(device)
+        if DISABLE_CPU_INFERENCE and is_cpu_like_device(device):
+            error_msg = (
+                "CPU inference is disabled to prevent OOM/system freeze. "
+                "CUDA is not available in current environment. "
+                "Please install CUDA-enabled PyTorch in venv, then retry."
+            )
+            with task_lock:
+                if task_status.get(task_id, {}).get('status') != 'cancelled':
+                    task_status[task_id]['status'] = 'failed'
+                    task_status[task_id]['error'] = error_msg
+            print(f"⛔ Task {task_id} blocked: {error_msg}")
+            task_queue.task_done()
+            continue
+
         cmd = [
             "sharp", "predict",
             "-i", input_path,
-            "-o", output_folder
+            "-o", output_folder,
+            "--device", device,
+            "--precision", precision,
         ]
+
+        if os.path.exists(DEFAULT_MODEL_PATH):
+            cmd.extend(["-c", DEFAULT_MODEL_PATH])
+            print(f"📦 Using local model: {DEFAULT_MODEL_PATH}")
+        else:
+            print(f"⚠️ Local model not found, will download: {DEFAULT_MODEL_PATH}")
+
+        process_env = os.environ.copy()
+        if device == 'cuda' and not process_env.get('SHARP_INTERNAL_SIZE'):
+            process_env['SHARP_INTERNAL_SIZE'] = str(DEFAULT_CUDA_INTERNAL_SIZE)
+            print(
+                f"⚙️ CUDA memory profile enabled: SHARP_INTERNAL_SIZE={process_env['SHARP_INTERNAL_SIZE']}"
+            )
+        if not DISABLE_CPU_INFERENCE and device == 'cpu' and not process_env.get('SHARP_INTERNAL_SIZE'):
+            process_env['SHARP_INTERNAL_SIZE'] = '768'
+            print("⚙️ CPU mode detected, set SHARP_INTERNAL_SIZE=768 to reduce memory usage")
+        print(f"🧠 Inference device: {device}, precision: {precision}")
         
         process = None
         try:
@@ -210,7 +339,9 @@ def worker():
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                bufsize=1
+                bufsize=1,
+                env=process_env,
+                creationflags=(subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == 'win32' else 0),
             )
             
             # 存储进程引用，用于取消
@@ -288,11 +419,18 @@ def worker():
                         print(f"❌ Task {task_id} failed: Output missing.")
             else:
                 stderr_output = ''.join(output_lines)
+                friendly_error = make_friendly_error(stderr_output)
                 with task_lock:
                     # 检查是否是因为取消而失败
                     if task_status.get(task_id, {}).get('status') != 'cancelled':
                         task_status[task_id]['status'] = 'failed'
-                        task_status[task_id]['error'] = stderr_output if stderr_output else "Unknown error"
+                        task_status[task_id]['error'] = friendly_error
+                if stderr_output:
+                    print("❌ Sharp stderr:")
+                    print(stderr_output)
+                if friendly_error and friendly_error != stderr_output:
+                    print("💡 Friendly error:")
+                    print(friendly_error)
                 print(f"❌ Task {task_id} failed with return code {return_code}")
 
         except Exception as e:
@@ -714,6 +852,80 @@ def export_model(model_id):
     except Exception as e:
         import traceback
         traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/transcode-record', methods=['POST'])
+def transcode_record():
+    """将前端录制的 WebM 转码为 MP4(H.265) / Animated WebP。"""
+    if 'video' not in request.files:
+        return jsonify({'error': 'Missing video file'}), 400
+
+    target_format = (request.form.get('target_format') or 'mp4').strip().lower()
+    if target_format not in ('mp4', 'webp'):
+        return jsonify({'error': 'Unsupported target format'}), 400
+
+    if shutil.which('ffmpeg') is None:
+        return jsonify({'error': 'ffmpeg not found in PATH'}), 500
+
+    video_file = request.files['video']
+    if not video_file or not video_file.filename:
+        return jsonify({'error': 'Empty video upload'}), 400
+
+    base_name = secure_filename((request.form.get('base_name') or 'spatial').strip()) or 'spatial'
+
+    try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_path = os.path.join(temp_dir, 'input.webm')
+            output_path = os.path.join(temp_dir, f'output.{target_format}')
+            video_file.save(input_path)
+
+            if target_format == 'mp4':
+                cmd = [
+                    'ffmpeg', '-y',
+                    '-i', input_path,
+                    '-an',
+                    '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos',
+                    '-c:v', 'libx265',
+                    '-preset', 'medium',
+                    '-x265-params', 'bitrate=12000:vbv-maxrate=12000:vbv-bufsize=24000:strict-cbr=1',
+                    '-pix_fmt', 'yuv420p',
+                    '-tag:v', 'hvc1',
+                    '-movflags', '+faststart',
+                    output_path,
+                ]
+            else:
+                cmd = [
+                    'ffmpeg', '-y',
+                    '-i', input_path,
+                    '-an',
+                    '-vf', 'fps=15,scale=iw:-1:flags=lanczos:force_original_aspect_ratio=decrease',
+                    '-c:v', 'libwebp',
+                    '-q:v', '70',
+                    '-compression_level', '5',
+                    '-loop', '0',
+                    output_path,
+                ]
+
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+            if result.returncode != 0 or not os.path.exists(output_path):
+                stderr = (result.stderr or '').strip()
+                if len(stderr) > 1200:
+                    stderr = stderr[-1200:]
+                return jsonify({'error': f'ffmpeg transcode failed: {stderr or "unknown error"}'}), 500
+
+            with open(output_path, 'rb') as f:
+                output_data = f.read()
+
+            mime_type = 'video/mp4' if target_format == 'mp4' else 'image/webp'
+            response = Response(output_data, mimetype=mime_type)
+            response.headers['Content-Disposition'] = (
+                f'attachment; filename="{base_name}_spatial.{target_format}"'
+            )
+            return response
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'ffmpeg transcode timeout'}), 504
+    except Exception as e:
         return jsonify({'error': str(e)}), 500
 
 

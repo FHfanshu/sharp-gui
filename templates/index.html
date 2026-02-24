@@ -773,21 +773,127 @@
         background: #0077ed;
       }
 
+      .curve-editor-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.32);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        z-index: 96;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+
+      .curve-editor-modal.visible {
+        display: flex;
+        opacity: 1;
+      }
+
+      .curve-editor-panel {
+        width: min(92vw, 430px);
+        background: rgba(255, 255, 255, 0.95);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        border-radius: 18px;
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.2);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        padding: 14px;
+      }
+
+      .curve-editor-panel h3 {
+        margin: 2px 0 10px;
+        font-size: 15px;
+        color: #2f2f2f;
+      }
+
+      #curve-editor-canvas {
+        width: 100%;
+        height: 188px;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 12px;
+        background: linear-gradient(180deg, #ffffff, #f7f8fb);
+        cursor: crosshair;
+      }
+
+      .curve-preset-row {
+        margin-top: 10px;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .curve-preset-btn {
+        border: 1px solid rgba(0, 0, 0, 0.1);
+        border-radius: 10px;
+        padding: 6px 4px;
+        font-size: 12px;
+        background: rgba(255, 255, 255, 0.8);
+        color: #333;
+        cursor: pointer;
+      }
+
+      .curve-preset-btn:hover {
+        border-color: rgba(0, 122, 255, 0.5);
+        color: #0667d0;
+      }
+
+      .curve-input-grid {
+        margin-top: 10px;
+        display: grid;
+        grid-template-columns: repeat(4, auto 1fr);
+        gap: 8px 6px;
+        align-items: center;
+      }
+
+      .curve-input-grid label {
+        font-size: 12px;
+        color: #4b4b4b;
+      }
+
+      .curve-input-grid input {
+        width: 100%;
+        min-width: 0;
+        border: 1px solid rgba(0, 0, 0, 0.16);
+        border-radius: 8px;
+        padding: 6px 8px;
+        font-size: 12px;
+        background: rgba(255, 255, 255, 0.95);
+      }
+
+      .curve-actions {
+        margin-top: 12px;
+        display: flex;
+        gap: 10px;
+      }
+
+      .curve-actions button {
+        flex: 1;
+        border: none;
+        border-radius: 10px;
+        padding: 9px 10px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      .curve-actions .btn-cancel {
+        background: rgba(0, 0, 0, 0.07);
+        color: #444;
+      }
+
+      .curve-actions .btn-save {
+        background: #0078f2;
+        color: #fff;
+      }
+
       /* --- 右侧主区域 (Viewer) --- */
       #main-content {
         flex: 1;
         position: relative;
         overflow: hidden; /* 防止全屏退出后 canvas 超出 */
-        background-image: radial-gradient(
-            at 0% 0%,
-            rgba(200, 200, 250, 0.3) 0px,
-            transparent 50%
-          ),
-          radial-gradient(
-            at 100% 100%,
-            rgba(200, 220, 250, 0.3) 0px,
-            transparent 50%
-          );
+        background: #ffffff;
       }
 
       /* 粒子背景画布 */
@@ -813,6 +919,76 @@
         position: relative;
         z-index: 10;
         overflow: hidden; /* 防止全屏退出后 canvas 超出 */
+        background: #ffffff;
+        --holo-tilt-x: 0deg;
+        --holo-tilt-y: 0deg;
+        --holo-shift-x: 0px;
+        --holo-shift-y: 0px;
+      }
+
+      #canvas-container.holographic-active {
+        transform: perspective(1400px)
+          rotateX(var(--holo-tilt-x))
+          rotateY(var(--holo-tilt-y))
+          translate3d(var(--holo-shift-x), var(--holo-shift-y), 0)
+          scale(1.01);
+        transform-origin: center center;
+        transition: box-shadow 0.24s ease;
+        box-shadow: 0 28px 60px rgba(0, 0, 0, 0.12);
+      }
+
+      #spatial-feather-overlay {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 14;
+        opacity: 0;
+        transition: opacity 0.35s ease;
+        --edge-side-alpha: 0.42;
+        --edge-rad-mid: 0.34;
+        --edge-rad-out: 0.75;
+        background:
+          linear-gradient(
+            90deg,
+            rgba(255, 255, 255, var(--edge-side-alpha)) 0%,
+            rgba(255, 255, 255, calc(var(--edge-side-alpha) * 0.78)) 8%,
+            rgba(255, 255, 255, calc(var(--edge-side-alpha) * 0.42)) 14%,
+            rgba(255, 255, 255, 0) 24%
+          ),
+          linear-gradient(
+            270deg,
+            rgba(255, 255, 255, var(--edge-side-alpha)) 0%,
+            rgba(255, 255, 255, calc(var(--edge-side-alpha) * 0.78)) 8%,
+            rgba(255, 255, 255, calc(var(--edge-side-alpha) * 0.42)) 14%,
+            rgba(255, 255, 255, 0) 24%
+          ),
+          radial-gradient(
+          circle at 50% 50%,
+          rgba(255, 255, 255, 0) 50%,
+          rgba(255, 255, 255, var(--edge-rad-mid)) 72%,
+          rgba(255, 255, 255, var(--edge-rad-out)) 100%
+        );
+      }
+
+      #spatial-feather-overlay.active {
+        opacity: 1;
+      }
+
+      #splat-mask-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 15;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+
+      #splat-mask-canvas.editing {
+        pointer-events: auto;
+        cursor: crosshair;
+        opacity: 0.58;
       }
 
       /* 空状态 */
@@ -900,9 +1076,11 @@
       /* --- 底部控制栏 --- */
       .controls-container {
         display: none;
-        gap: 16px;
+        gap: 10px;
         pointer-events: auto;
         transition: opacity 0.3s ease;
+        flex-direction: column;
+        align-items: center;
       }
 
       .glass-panel {
@@ -915,6 +1093,22 @@
         padding: 8px;
         display: flex;
         gap: 8px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+      }
+
+      .glass-panel.controls-row {
+        width: fit-content;
+        max-width: min(96vw, 1240px);
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.38);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+      }
+
+      .glass-panel::-webkit-scrollbar {
+        display: none;
       }
 
       button.control-btn {
@@ -930,6 +1124,24 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      button.control-btn:disabled {
+        cursor: not-allowed;
+        opacity: 0.65;
+      }
+
+      .control-select {
+        background: rgba(255, 255, 255, 0.45);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        border-radius: 14px;
+        padding: 10px 12px;
+        font-size: 13px;
+        color: #333;
+        min-width: 132px;
+        outline: none;
       }
 
       /* 确保所有控制按钮图标大小一致 */
@@ -1286,7 +1498,13 @@
         gap: 8px;
         transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
         z-index: 20;
+        pointer-events: none;
         /* 确保在 canvas-container (z-index: 10) 上方 */
+      }
+
+      .controls-wrapper .controls-container,
+      .controls-wrapper .collapse-arrow {
+        pointer-events: auto;
       }
 
       .controls-wrapper.collapsed {
@@ -1468,6 +1686,13 @@
           padding: 8px 12px;
           font-size: 12px;
           white-space: nowrap;
+          flex-shrink: 0;
+        }
+
+        .glass-panel .control-select {
+          min-width: 118px;
+          font-size: 12px;
+          padding: 8px 10px;
           flex-shrink: 0;
         }
 
@@ -1672,6 +1897,8 @@
     <div id="main-content">
       <canvas id="particle-canvas"></canvas>
       <div id="canvas-container"></div>
+      <div id="spatial-feather-overlay"></div>
+      <canvas id="splat-mask-canvas"></canvas>
 
       <!-- 虚拟摇杆 (在预览区内) -->
       <div id="virtual-joystick" class="virtual-joystick">
@@ -1866,7 +2093,7 @@
         </div>
         <!-- 控制栏 -->
         <div class="controls-container" id="controls-bar">
-          <div class="glass-panel">
+          <div class="glass-panel controls-row controls-row-main">
             <button
               id="btn-limit"
               class="control-btn active"
@@ -1952,6 +2179,176 @@
               <span data-i18n="reset">Reset</span>
             </button>
             <button
+              id="btn-spatial"
+              class="control-btn"
+              onclick="toggleSpatialMode()"
+            >
+              <svg
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <rect x="4" y="5" width="16" height="14" rx="2" stroke-width="2" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 13l2.8-2.8a1.3 1.3 0 011.9 0L16 13" />
+                <circle cx="9" cy="9" r="1" />
+              </svg>
+              <span data-i18n="spatialPhoto">Spatial Photo</span>
+            </button>
+            <button
+              id="btn-holographic"
+              class="control-btn"
+              onclick="toggleHolographicMode()"
+            >
+              <svg
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3c4.4 0 8.2 2.7 9.5 6.5-1.3 3.8-5.1 6.5-9.5 6.5S3.8 13.3 2.5 9.5C3.8 5.7 7.6 3 12 3z" />
+                <circle cx="12" cy="9.5" r="2.2" stroke-width="2" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 20h14" />
+              </svg>
+              <span data-i18n="holographic">Holographic</span>
+            </button>
+          </div>
+
+          <div class="glass-panel controls-row controls-row-cinematic">
+            <select
+              id="cinematic-pan-select"
+              class="control-select"
+              onchange="setCinematicPanStyle(this.value)"
+              data-i18n-title="cinematicPan"
+            >
+              <option value="NONE" data-i18n="panNone">None</option>
+              <option value="BREATHE" data-i18n="panBreathe">Breathe</option>
+              <option value="BREATHE_DOLLY" data-i18n="panBreatheDolly">Breathe + Dolly</option>
+              <option value="ORBIT" data-i18n="panOrbit">Orbit</option>
+              <option value="ORBIT_DOLLY" data-i18n="panOrbitDolly">Orbit + Dolly</option>
+              <option value="DOLLY_ZOOM" data-i18n="panDollyZoom">Dolly Zoom</option>
+            </select>
+            <button
+              id="btn-speed-curve"
+              class="control-btn"
+              onclick="openCurveEditor()"
+              data-i18n-title="speedCurve"
+            >
+              <svg
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 18c4.6 0 5-12 9.6-12H20" />
+                <circle cx="4" cy="18" r="1.2" />
+                <circle cx="13.6" cy="6" r="1.2" />
+                <circle cx="20" cy="6" r="1.2" />
+              </svg>
+              <span data-i18n="speedCurve">Speed Curve</span>
+            </button>
+            <select
+              id="edge-filter-select"
+              class="control-select"
+              onchange="setEdgeFilterLevel(this.value)"
+              data-i18n-title="edgeFilter"
+            >
+              <option value="OFF" data-i18n="edgeOff">Edge Off</option>
+              <option value="LIGHT" data-i18n="edgeLight">Edge Light</option>
+              <option value="MEDIUM" data-i18n="edgeMedium">Edge Medium</option>
+              <option value="STRONG" data-i18n="edgeStrong" selected>Edge Strong</option>
+              <option value="EXTREME" data-i18n="edgeExtreme">Edge Extreme</option>
+            </select>
+            <button
+              id="btn-mask-edit"
+              class="control-btn"
+              onclick="toggleMaskEditor()"
+            >
+              <svg
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 20h4l10.5-10.5a2.1 2.1 0 00-3-3L5 17v3z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.5 6.5l4 4" />
+              </svg>
+              <span data-i18n="maskEdit">Draw Mask</span>
+            </button>
+            <button
+              id="btn-mask-clear"
+              class="control-btn"
+              onclick="clearMask()"
+            >
+              <svg
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m-8 0l1 12h8l1-12" />
+              </svg>
+              <span data-i18n="maskClear">Clear Mask</span>
+            </button>
+            <select
+              id="mask-brush-select"
+              class="control-select"
+              onchange="setMaskBrushSize(this.value)"
+              data-i18n-title="maskBrush"
+            >
+              <option value="24" data-i18n="maskBrushSmall">Brush S</option>
+              <option value="40" data-i18n="maskBrushMedium" selected>Brush M</option>
+              <option value="56" data-i18n="maskBrushLarge">Brush L</option>
+            </select>
+          </div>
+
+          <div class="glass-panel controls-row controls-row-export">
+            <select
+              id="record-format-select"
+              class="control-select"
+              onchange="setRecordFormat(this.value)"
+              data-i18n-title="recordFormat"
+            >
+              <option value="WEBM" data-i18n="formatWebm">WebM</option>
+              <option value="MP4" data-i18n="formatMp4">MP4</option>
+              <option value="WEBP" data-i18n="formatWebp">WebP</option>
+            </select>
+            <select
+              id="record-aspect-select"
+              class="control-select"
+              onchange="setRecordAspect(this.value)"
+              data-i18n-title="recordAspect"
+            >
+              <option value="ORIGINAL" data-i18n="aspectOriginal">Original</option>
+              <option value="16_9" data-i18n="aspect16x9">16:9</option>
+              <option value="9_16" data-i18n="aspect9x16">9:16</option>
+              <option value="1_1" data-i18n="aspect1x1">1:1</option>
+              <option value="4_3" data-i18n="aspect4x3">4:3</option>
+              <option value="3_4" data-i18n="aspect3x4">3:4</option>
+            </select>
+            <button
+              id="btn-record"
+              class="control-btn"
+              onclick="recordSpatialClip()"
+            >
+              <svg
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <circle cx="12" cy="12" r="8" stroke-width="2" />
+                <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+              </svg>
+              <span data-i18n="record">Record</span>
+            </button>
+            <button
               id="btn-fullscreen"
               class="control-btn"
               onclick="toggleFullscreen()"
@@ -1993,6 +2390,37 @@
         </div>
       </div>
 
+      <div
+        class="curve-editor-modal"
+        id="curve-editor-modal"
+        onclick="if(event.target === this) closeCurveEditor()"
+      >
+        <div class="curve-editor-panel">
+          <h3 data-i18n="curveEditorTitle">Speed Curve Editor</h3>
+          <canvas id="curve-editor-canvas" width="300" height="188"></canvas>
+          <div class="curve-preset-row">
+            <button type="button" class="curve-preset-btn" onclick="applyCurvePreset('LINEAR')" data-i18n="curvePresetLinear">Linear</button>
+            <button type="button" class="curve-preset-btn" onclick="applyCurvePreset('EASE_IN_OUT')" data-i18n="curvePresetEase">Ease</button>
+            <button type="button" class="curve-preset-btn" onclick="applyCurvePreset('S_CURVE')" data-i18n="curvePresetSCurve">S-Curve</button>
+            <button type="button" class="curve-preset-btn" onclick="applyCurvePreset('PUNCH')" data-i18n="curvePresetPunch">Punch</button>
+          </div>
+          <div class="curve-input-grid">
+            <label for="curve-x1" data-i18n="curveX1">x1</label>
+            <input id="curve-x1" type="number" step="0.01" min="0" max="1" />
+            <label for="curve-y1" data-i18n="curveY1">y1</label>
+            <input id="curve-y1" type="number" step="0.01" min="0" max="1" />
+            <label for="curve-x2" data-i18n="curveX2">x2</label>
+            <input id="curve-x2" type="number" step="0.01" min="0" max="1" />
+            <label for="curve-y2" data-i18n="curveY2">y2</label>
+            <input id="curve-y2" type="number" step="0.01" min="0" max="1" />
+          </div>
+          <div class="curve-actions">
+            <button type="button" class="btn-cancel" onclick="closeCurveEditor()" data-i18n="cancel">Cancel</button>
+            <button type="button" class="btn-save" onclick="applyCurveInputs()" data-i18n="curveApply">Apply Curve</button>
+          </div>
+        </div>
+      </div>
+
       <!-- 陀螺仪方向指示球 -->
       <div id="gyro-indicator" class="gyro-indicator">
         <div id="gyro-ball" class="gyro-ball"></div>
@@ -2027,6 +2455,42 @@
       let viewer = null;
       let isLimitsOn = true;
       let pollInterval = null;
+      const spatialState = {
+        enabled: true,
+        holographicEnabled: false,
+        panStyle: "NONE",
+        panSpeed: 1.0,
+        edgeFilterLevel: "STRONG",
+        speedCurvePreset: "EASE_IN_OUT",
+        speedCurve: { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 },
+        maskEditMode: false,
+        maskHasPaint: false,
+        maskBrushSize: 40,
+        maskDrawing: false,
+        maskLastPoint: null,
+        maskTexture: null,
+        maskApplying: false,
+        culledSplatCount: 0,
+        excludedSplatFlags: null,
+        splatIndexBackups: null,
+        isRecording: false,
+        recordFormat: "WEBM",
+        recordAspect: "ORIGINAL",
+        loopDurationMs: 6000,
+        animationId: null,
+        startTime: 0,
+        baseCamera: null,
+        fovScaleConstant: 0,
+        pausedGyro: false,
+        pausedJoystick: false,
+        holoTargetX: 0,
+        holoTargetY: 0,
+        holoCurrentX: 0,
+        holoCurrentY: 0,
+        holographicAnimationId: null,
+        curveEditorOpen: false,
+        curveDragPoint: null,
+      };
 
       // ╔════════════════════════════════════════════════════════════════════════╗
       // ║                     🔧 应用全局配置常量                                    ║
@@ -2066,6 +2530,56 @@
           
           // 控制栏按钮
           frontView: "Front View",
+          freeView: "Free View",
+          spatialPhoto: "Spatial Photo",
+          holographic: "Holographic",
+          cinematicPan: "Cinematic Pan",
+          speedCurve: "Speed Curve",
+          curveEditorTitle: "Bezier Speed Curve",
+          edgeFilter: "Edge Filter",
+          recordFormat: "Record Format",
+          recordAspect: "Aspect Ratio",
+          panNone: "None",
+          panBreathe: "Breathe",
+          panBreatheDolly: "Breathe + Dolly",
+          panOrbit: "Orbit",
+          panOrbitDolly: "Orbit + Dolly",
+          panDollyZoom: "Dolly Zoom",
+          edgeOff: "Edge Off",
+          edgeLight: "Edge Light",
+          edgeMedium: "Edge Medium",
+          edgeStrong: "Edge Strong",
+          edgeExtreme: "Edge Extreme",
+          maskEdit: "Draw Mask",
+          maskDone: "Finish Mask",
+          maskClear: "Clear Mask",
+          maskBrush: "Mask Brush",
+          maskBrushSmall: "Brush S",
+          maskBrushMedium: "Brush M",
+          maskBrushLarge: "Brush L",
+          maskApplying: "Applying mask...",
+          maskApplied: "Mask applied",
+          maskApplyFailed: "Mask apply failed",
+          curvePresetLinear: "Linear",
+          curvePresetEase: "Ease",
+          curvePresetSCurve: "S-Curve",
+          curvePresetPunch: "Punch",
+          curveX1: "x1",
+          curveY1: "y1",
+          curveX2: "x2",
+          curveY2: "y2",
+          curveApply: "Apply Curve",
+          formatWebm: "WebM",
+          formatMp4: "MP4",
+          formatWebp: "WebP",
+          aspectOriginal: "Original",
+          aspect16x9: "16:9",
+          aspect9x16: "9:16",
+          aspect1x1: "1:1",
+          aspect4x3: "4:3",
+          aspect3x4: "3:4",
+          record: "Record",
+          recording: "Recording...",
           gyro: "Gyro",
           move: "Move",
           reset: "Reset",
@@ -2126,6 +2640,12 @@
           
           // 导出/分享
           preparingExport: "Preparing export...",
+          recordingClip: "Recording spatial clip...",
+          recordingDone: "Recording complete",
+          transcodingVideo: "Converting video format...",
+          recordNotSupported: "This browser does not support recording",
+          recordFailed: "Record failed",
+          transcodeFailed: "Format conversion failed, downloaded original WebM",
           convertingModel: "Converting model format...",
           optimizingData: "Optimizing data...",
           generatingHtml: "Generating HTML...",
@@ -2167,6 +2687,56 @@
           
           // 控制栏按钮
           frontView: "正面视角",
+          freeView: "自由视角",
+          spatialPhoto: "空间照片",
+          holographic: "全息视窗",
+          cinematicPan: "运镜模式",
+          speedCurve: "速度曲线",
+          curveEditorTitle: "贝塞尔速度曲线",
+          edgeFilter: "边缘过滤",
+          recordFormat: "录制格式",
+          recordAspect: "画幅比例",
+          panNone: "无",
+          panBreathe: "呼吸",
+          panBreatheDolly: "呼吸+推拉",
+          panOrbit: "环绕",
+          panOrbitDolly: "环绕+推拉",
+          panDollyZoom: "推拉变焦",
+          edgeOff: "关闭",
+          edgeLight: "轻",
+          edgeMedium: "中",
+          edgeStrong: "强",
+          edgeExtreme: "极强",
+          maskEdit: "绘制遮罩",
+          maskDone: "完成遮罩",
+          maskClear: "清空遮罩",
+          maskBrush: "遮罩画笔",
+          maskBrushSmall: "画笔小",
+          maskBrushMedium: "画笔中",
+          maskBrushLarge: "画笔大",
+          maskApplying: "正在应用遮罩...",
+          maskApplied: "遮罩已应用",
+          maskApplyFailed: "遮罩应用失败",
+          curvePresetLinear: "线性",
+          curvePresetEase: "平滑",
+          curvePresetSCurve: "S 曲线",
+          curvePresetPunch: "冲击",
+          curveX1: "x1",
+          curveY1: "y1",
+          curveX2: "x2",
+          curveY2: "y2",
+          curveApply: "应用曲线",
+          formatWebm: "WebM",
+          formatMp4: "MP4",
+          formatWebp: "WebP",
+          aspectOriginal: "原始比例",
+          aspect16x9: "16:9",
+          aspect9x16: "9:16",
+          aspect1x1: "1:1",
+          aspect4x3: "4:3",
+          aspect3x4: "3:4",
+          record: "录制",
+          recording: "录制中...",
           gyro: "陀螺仪",
           move: "移动",
           reset: "重置",
@@ -2227,6 +2797,12 @@
           
           // 导出/分享
           preparingExport: "准备导出...",
+          recordingClip: "正在录制空间短片...",
+          recordingDone: "录制完成",
+          transcodingVideo: "正在转换视频格式...",
+          recordNotSupported: "当前浏览器不支持录制",
+          recordFailed: "录制失败",
+          transcodeFailed: "格式转换失败，已下载原始 WebM",
           convertingModel: "正在转换模型格式...",
           optimizingData: "正在优化数据...",
           generatingHtml: "正在生成 HTML...",
@@ -2321,6 +2897,8 @@
 
         // 特殊元素更新
         updateSpecialElements();
+        refreshLimitButtonUI();
+        refreshSpatialUI();
       }
 
       // 更新特殊元素（复杂结构）
@@ -2396,6 +2974,715 @@
         }
       }
 
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
+
+      function lerp(start, end, alpha) {
+        return start + (end - start) * alpha;
+      }
+
+      function easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+      }
+
+      function getControls() {
+        return viewer ? viewer.cameraControls || viewer.controls : null;
+      }
+
+      function applyViewerWhiteBackground() {
+        if (!viewer || !viewer.renderer) return;
+        if (viewer.renderer.setClearColor) {
+          viewer.renderer.setClearColor(0xffffff, 1.0);
+        }
+        if (viewer.renderer.setClearAlpha) {
+          viewer.renderer.setClearAlpha(1.0);
+        }
+      }
+
+      const SPEED_CURVE_PRESETS = {
+        LINEAR: { x1: 0.0, y1: 0.0, x2: 1.0, y2: 1.0 },
+        EASE_IN_OUT: { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 },
+        S_CURVE: { x1: 0.22, y1: 0.0, x2: 0.18, y2: 1.0 },
+        PUNCH: { x1: 0.25, y1: 0.06, x2: 0.2, y2: 1.0 },
+      };
+
+      function normalizeCurvePoint(v) {
+        return clamp(Number.isFinite(v) ? v : 0, 0, 1);
+      }
+
+      function setSpeedCurve(curve, presetName = "CUSTOM") {
+        spatialState.speedCurve = {
+          x1: normalizeCurvePoint(curve.x1),
+          y1: normalizeCurvePoint(curve.y1),
+          x2: normalizeCurvePoint(curve.x2),
+          y2: normalizeCurvePoint(curve.y2),
+        };
+        spatialState.speedCurvePreset = presetName;
+        syncCurveInputsWithState();
+        renderCurveEditorCanvas();
+        refreshSpatialUI();
+      }
+
+      function cubicBezierAt(x, p1x, p1y, p2x, p2y) {
+        if (Math.abs(p1x - p1y) < 1e-6 && Math.abs(p2x - p2y) < 1e-6) {
+          return x;
+        }
+
+        const cx = 3.0 * p1x;
+        const bx = 3.0 * (p2x - p1x) - cx;
+        const ax = 1.0 - cx - bx;
+        const cy = 3.0 * p1y;
+        const by = 3.0 * (p2y - p1y) - cy;
+        const ay = 1.0 - cy - by;
+
+        const sampleCurveX = (t) => ((ax * t + bx) * t + cx) * t;
+        const sampleCurveY = (t) => ((ay * t + by) * t + cy) * t;
+        const sampleCurveDerivativeX = (t) => (3.0 * ax * t + 2.0 * bx) * t + cx;
+
+        let t2 = x;
+        for (let i = 0; i < 8; i++) {
+          const x2 = sampleCurveX(t2) - x;
+          if (Math.abs(x2) < 1e-6) return sampleCurveY(t2);
+          const d2 = sampleCurveDerivativeX(t2);
+          if (Math.abs(d2) < 1e-6) break;
+          t2 -= x2 / d2;
+        }
+
+        let t0 = 0.0;
+        let t1 = 1.0;
+        t2 = x;
+        while (t0 < t1) {
+          const x2 = sampleCurveX(t2);
+          if (Math.abs(x2 - x) < 1e-6) return sampleCurveY(t2);
+          if (x > x2) t0 = t2;
+          else t1 = t2;
+          t2 = (t1 - t0) * 0.5 + t0;
+          if (Math.abs(t1 - t0) < 1e-6) break;
+        }
+
+        return sampleCurveY(t2);
+      }
+
+      function getEasedCinematicProgress(progress01) {
+        const x = clamp(progress01, 0, 1);
+        const c = spatialState.speedCurve;
+        return cubicBezierAt(x, c.x1, c.y1, c.x2, c.y2);
+      }
+
+      function syncCurveInputsWithState() {
+        if (!curveInputX1 || !curveInputY1 || !curveInputX2 || !curveInputY2) return;
+        const c = spatialState.speedCurve;
+        curveInputX1.value = c.x1.toFixed(2);
+        curveInputY1.value = c.y1.toFixed(2);
+        curveInputX2.value = c.x2.toFixed(2);
+        curveInputY2.value = c.y2.toFixed(2);
+      }
+
+      function updateCurveFromInputs() {
+        if (!curveInputX1 || !curveInputY1 || !curveInputX2 || !curveInputY2) return;
+        setSpeedCurve(
+          {
+            x1: parseFloat(curveInputX1.value),
+            y1: parseFloat(curveInputY1.value),
+            x2: parseFloat(curveInputX2.value),
+            y2: parseFloat(curveInputY2.value),
+          },
+          "CUSTOM"
+        );
+      }
+
+      function renderCurveEditorCanvas() {
+        if (!curveEditorCanvas) return;
+        const ctx = curveEditorCanvas.getContext("2d");
+        if (!ctx) return;
+
+        const w = curveEditorCanvas.width;
+        const h = curveEditorCanvas.height;
+        const pad = 22;
+        const graphW = w - pad * 2;
+        const graphH = h - pad * 2;
+
+        const xToPx = (x) => pad + clamp(x, 0, 1) * graphW;
+        const yToPx = (y) => h - pad - clamp(y, 0, 1) * graphH;
+
+        ctx.clearRect(0, 0, w, h);
+
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.08)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 4; i++) {
+          const gx = pad + (graphW * i) / 4;
+          const gy = pad + (graphH * i) / 4;
+          ctx.beginPath();
+          ctx.moveTo(gx, pad);
+          ctx.lineTo(gx, h - pad);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(pad, gy);
+          ctx.lineTo(w - pad, gy);
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = "rgba(24, 119, 242, 0.25)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(xToPx(0), yToPx(0));
+        ctx.lineTo(xToPx(1), yToPx(1));
+        ctx.stroke();
+
+        const c = spatialState.speedCurve;
+        const p0 = { x: xToPx(0), y: yToPx(0) };
+        const p1 = { x: xToPx(c.x1), y: yToPx(c.y1) };
+        const p2 = { x: xToPx(c.x2), y: yToPx(c.y2) };
+        const p3 = { x: xToPx(1), y: yToPx(1) };
+
+        ctx.strokeStyle = "rgba(0, 122, 255, 0.28)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.lineTo(p3.x, p3.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#007aff";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 80; i++) {
+          const x = i / 80;
+          const y = getEasedCinematicProgress(x);
+          const px = xToPx(x);
+          const py = yToPx(y);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        const drawHandle = (p, color) => {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        };
+
+        drawHandle(p1, "#1976ff");
+        drawHandle(p2, "#1976ff");
+      }
+
+      function updateSpeedCurveButton() {
+        if (!speedCurveBtn) return;
+        const c = spatialState.speedCurve;
+        speedCurveBtn.disabled = spatialState.isRecording;
+        speedCurveBtn.title = `${t("speedCurve")}: cubic-bezier(${c.x1.toFixed(2)}, ${c.y1.toFixed(2)}, ${c.x2.toFixed(2)}, ${c.y2.toFixed(2)})`;
+      }
+
+      function setupCurveEditorCanvas() {
+        if (!curveEditorCanvas) return;
+        const pickHandle = (x, y) => {
+          const c = spatialState.speedCurve;
+          const w = curveEditorCanvas.width;
+          const h = curveEditorCanvas.height;
+          const pad = 22;
+          const graphW = w - pad * 2;
+          const graphH = h - pad * 2;
+          const xToPx = (v) => pad + clamp(v, 0, 1) * graphW;
+          const yToPx = (v) => h - pad - clamp(v, 0, 1) * graphH;
+          const p1 = { x: xToPx(c.x1), y: yToPx(c.y1), key: "p1" };
+          const p2 = { x: xToPx(c.x2), y: yToPx(c.y2), key: "p2" };
+          const points = [p1, p2];
+          const maxDist2 = 12 * 12;
+          for (const p of points) {
+            const dx = x - p.x;
+            const dy = y - p.y;
+            if (dx * dx + dy * dy <= maxDist2) return p.key;
+          }
+          return null;
+        };
+
+        const clientToGraph = (clientX, clientY) => {
+          const rect = curveEditorCanvas.getBoundingClientRect();
+          const x = ((clientX - rect.left) / rect.width) * curveEditorCanvas.width;
+          const y = ((clientY - rect.top) / rect.height) * curveEditorCanvas.height;
+          return { x, y };
+        };
+
+        const graphToCurve = (x, y) => {
+          const w = curveEditorCanvas.width;
+          const h = curveEditorCanvas.height;
+          const pad = 22;
+          const graphW = w - pad * 2;
+          const graphH = h - pad * 2;
+          const nx = clamp((x - pad) / graphW, 0, 1);
+          const ny = clamp((h - pad - y) / graphH, 0, 1);
+          return { x: nx, y: ny };
+        };
+
+        const onPointerMove = (event) => {
+          if (!spatialState.curveDragPoint) return;
+          const p = clientToGraph(event.clientX, event.clientY);
+          const c = graphToCurve(p.x, p.y);
+          const curve = { ...spatialState.speedCurve };
+          if (spatialState.curveDragPoint === "p1") {
+            curve.x1 = c.x;
+            curve.y1 = c.y;
+          } else {
+            curve.x2 = c.x;
+            curve.y2 = c.y;
+          }
+          setSpeedCurve(curve, "CUSTOM");
+        };
+
+        curveEditorCanvas.addEventListener("pointerdown", (event) => {
+          const p = clientToGraph(event.clientX, event.clientY);
+          const handle = pickHandle(p.x, p.y);
+          if (!handle) return;
+          spatialState.curveDragPoint = handle;
+          curveEditorCanvas.setPointerCapture(event.pointerId);
+        });
+
+        curveEditorCanvas.addEventListener("pointermove", onPointerMove);
+        curveEditorCanvas.addEventListener("pointerup", () => {
+          spatialState.curveDragPoint = null;
+        });
+        curveEditorCanvas.addEventListener("pointercancel", () => {
+          spatialState.curveDragPoint = null;
+        });
+      }
+
+      window.openCurveEditor = function () {
+        if (!curveEditorModal || spatialState.isRecording) return;
+        spatialState.curveEditorOpen = true;
+        curveEditorModal.style.display = "flex";
+        requestAnimationFrame(() => {
+          curveEditorModal.classList.add("visible");
+          syncCurveInputsWithState();
+          renderCurveEditorCanvas();
+        });
+      };
+
+      window.closeCurveEditor = function () {
+        if (!curveEditorModal) return;
+        spatialState.curveEditorOpen = false;
+        curveEditorModal.classList.remove("visible");
+        setTimeout(() => {
+          if (!spatialState.curveEditorOpen) {
+            curveEditorModal.style.display = "none";
+          }
+        }, 180);
+      };
+
+      window.applyCurvePreset = function (presetName) {
+        const curve = SPEED_CURVE_PRESETS[presetName] || SPEED_CURVE_PRESETS.EASE_IN_OUT;
+        setSpeedCurve(curve, presetName);
+      };
+
+      window.applyCurveInputs = function () {
+        updateCurveFromInputs();
+      };
+
+      function getMaskContext() {
+        if (!maskCanvas) return null;
+        return maskCanvas.getContext("2d");
+      }
+
+      function resizeMaskCanvas(preserve = true) {
+        if (!maskCanvas) return;
+        const rect = canvasContainer.getBoundingClientRect();
+        const width = Math.max(1, Math.floor(rect.width));
+        const height = Math.max(1, Math.floor(rect.height));
+        const dpr = Math.max(window.devicePixelRatio || 1, 1);
+        const targetW = Math.max(1, Math.floor(width * dpr));
+        const targetH = Math.max(1, Math.floor(height * dpr));
+        if (maskCanvas.width === targetW && maskCanvas.height === targetH) return;
+
+        let backup = null;
+        if (preserve && spatialState.maskHasPaint && maskCanvas.width > 0 && maskCanvas.height > 0) {
+          backup = document.createElement("canvas");
+          backup.width = maskCanvas.width;
+          backup.height = maskCanvas.height;
+          const bctx = backup.getContext("2d");
+          if (bctx) bctx.drawImage(maskCanvas, 0, 0);
+        }
+
+        maskCanvas.width = targetW;
+        maskCanvas.height = targetH;
+        maskCanvas.style.width = `${width}px`;
+        maskCanvas.style.height = `${height}px`;
+
+        const ctx = getMaskContext();
+        if (!ctx) return;
+        ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+        if (backup) {
+          ctx.drawImage(backup, 0, 0, backup.width, backup.height, 0, 0, maskCanvas.width, maskCanvas.height);
+        }
+        updateMaskTexture(true);
+      }
+
+      function updateMaskTexture(forceUpdate = false) {
+        if (!maskCanvas) return;
+        if (!spatialState.maskTexture) {
+          const texture = new THREE.CanvasTexture(maskCanvas);
+          texture.minFilter = THREE.LinearFilter;
+          texture.magFilter = THREE.LinearFilter;
+          texture.wrapS = THREE.ClampToEdgeWrapping;
+          texture.wrapT = THREE.ClampToEdgeWrapping;
+          texture.flipY = false;
+          spatialState.maskTexture = texture;
+          forceUpdate = true;
+        }
+        if (spatialState.maskTexture && (forceUpdate || spatialState.maskHasPaint)) {
+          spatialState.maskTexture.needsUpdate = true;
+        }
+      }
+
+      function applyMaskUniforms() {
+        const splatMesh = patchSplatMaterialForEdgeFilter();
+        if (!splatMesh || !splatMesh.material || !splatMesh.material.uniforms) return;
+        if (splatMesh.material.uniforms.edgeMaskTexture && spatialState.maskTexture) {
+          splatMesh.material.uniforms.edgeMaskTexture.value = spatialState.maskTexture;
+        }
+        if (splatMesh.material.uniforms.edgeMaskEnabled) {
+          const enabled = spatialState.maskEditMode && spatialState.maskHasPaint;
+          splatMesh.material.uniforms.edgeMaskEnabled.value = enabled ? 1.0 : 0.0;
+        }
+        splatMesh.material.uniformsNeedUpdate = true;
+      }
+
+      function resetSplatCullingState() {
+        spatialState.excludedSplatFlags = null;
+        spatialState.splatIndexBackups = null;
+        spatialState.culledSplatCount = 0;
+      }
+
+      function ensureSplatCullState() {
+        if (!viewer || typeof viewer.getSplatMesh !== "function") return false;
+        const splatMesh = viewer.getSplatMesh();
+        if (!splatMesh || typeof splatMesh.getSplatCount !== "function") return false;
+
+        const totalCount = splatMesh.getSplatCount();
+        if (!Number.isFinite(totalCount) || totalCount <= 0) return false;
+
+        if (!spatialState.excludedSplatFlags || spatialState.excludedSplatFlags.length !== totalCount) {
+          spatialState.excludedSplatFlags = new Uint8Array(totalCount);
+          spatialState.culledSplatCount = 0;
+        }
+
+        if (!spatialState.splatIndexBackups) {
+          const backups = [];
+          const splatTree = splatMesh.getSplatTree && splatMesh.getSplatTree();
+          if (!splatTree || !splatTree.subTrees) return false;
+          for (const subTree of splatTree.subTrees) {
+            if (!subTree || !subTree.nodesWithIndexes) continue;
+            for (const node of subTree.nodesWithIndexes) {
+              if (!node || !node.data || !node.data.indexes) continue;
+              const src = node.data.indexes;
+              const original =
+                src instanceof Uint32Array ? src.slice() : Uint32Array.from(src);
+              backups.push({ node, originalIndexes: original });
+            }
+          }
+          spatialState.splatIndexBackups = backups;
+        }
+
+        return true;
+      }
+
+      function applyExcludedFlagsToSplatTree() {
+        if (!ensureSplatCullState()) return;
+        const flags = spatialState.excludedSplatFlags;
+        let removed = 0;
+
+        for (const entry of spatialState.splatIndexBackups) {
+          const src = entry.originalIndexes;
+          let keepCount = 0;
+          for (let i = 0; i < src.length; i++) {
+            if (flags[src[i]] === 0) keepCount++;
+          }
+
+          if (keepCount === src.length) {
+            entry.node.data.indexes = src;
+            continue;
+          }
+
+          const filtered = new Uint32Array(keepCount);
+          let cursor = 0;
+          for (let i = 0; i < src.length; i++) {
+            const idx = src[i];
+            if (flags[idx] === 0) {
+              filtered[cursor++] = idx;
+            } else {
+              removed++;
+            }
+          }
+          entry.node.data.indexes = filtered;
+        }
+
+        spatialState.culledSplatCount = removed;
+      }
+
+      async function refreshViewerAfterCull() {
+        applyExcludedFlagsToSplatTree();
+        if (!viewer) return;
+        if (typeof viewer.runSplatSort === "function") {
+          try {
+            await viewer.runSplatSort(true, true);
+          } catch (_) {}
+        }
+        if (typeof viewer.forceRenderNextFrame === "function") {
+          viewer.forceRenderNextFrame();
+        }
+      }
+
+      function buildMaskSampleCameras() {
+        const controls = getControls();
+        if (!viewer || !viewer.camera || !controls) return [];
+        const base = getCurrentSpherical(controls);
+        const target = controls.target.clone();
+        const camera = viewer.camera;
+        const offsets = [
+          { yaw: 0, pitch: 0 },
+          { yaw: 0.035, pitch: 0 },
+          { yaw: -0.035, pitch: 0 },
+          { yaw: 0, pitch: 0.026 },
+          { yaw: 0, pitch: -0.026 },
+        ];
+        const samples = [];
+
+        for (const off of offsets) {
+          const sample = camera.clone();
+          sample.up.copy(camera.up);
+          const spherical = new THREE.Spherical(
+            base.radius,
+            clamp(base.phi + off.pitch, 0.001, Math.PI - 0.001),
+            base.theta + off.yaw
+          );
+          const position = new THREE.Vector3().setFromSpherical(spherical).add(target);
+          sample.position.copy(position);
+          sample.lookAt(target);
+          sample.updateProjectionMatrix();
+          sample.updateMatrixWorld(true);
+          samples.push(sample);
+        }
+
+        return samples;
+      }
+
+      function projectToMaskPixel(pointWorld, cameraSample) {
+        const projected = pointWorld.clone().project(cameraSample);
+        if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y) || !Number.isFinite(projected.z)) {
+          return null;
+        }
+        if (projected.z < -1.0 || projected.z > 1.0) return null;
+        const u = projected.x * 0.5 + 0.5;
+        const v = -projected.y * 0.5 + 0.5;
+        if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+        const x = Math.floor(u * (maskCanvas.width - 1));
+        const y = Math.floor(v * (maskCanvas.height - 1));
+        return { x, y };
+      }
+
+      function getCandidateSplatIndexes() {
+        if (!viewer || !viewer.splatRenderCount || !viewer.sortWorkerIndexesToSort) {
+          return null;
+        }
+        const count = Math.min(viewer.splatRenderCount, viewer.sortWorkerIndexesToSort.length);
+        if (count <= 0) return null;
+        return viewer.sortWorkerIndexesToSort.subarray(0, count);
+      }
+
+      async function bakeMaskToSplatCulling() {
+        if (!spatialState.maskHasPaint || spatialState.maskApplying) return;
+        if (!ensureSplatCullState()) return;
+        const ctx = getMaskContext();
+        if (!ctx || !maskCanvas) return;
+
+        const imageData = ctx.getImageData(0, 0, maskCanvas.width, maskCanvas.height);
+        const maskPixels = imageData.data;
+        const alphaThreshold = 20;
+        const candidates = getCandidateSplatIndexes();
+        const splatMesh = viewer.getSplatMesh();
+        const total = splatMesh.getSplatCount();
+        const flags = spatialState.excludedSplatFlags;
+        const sampleCameras = buildMaskSampleCameras();
+        const worldCenter = new THREE.Vector3();
+
+        if (!sampleCameras.length) return;
+
+        spatialState.maskApplying = true;
+        refreshSpatialUI();
+        showLoading(t("maskApplying"));
+        updateProgress(0, true);
+
+        try {
+          let processList = null;
+          if (candidates) {
+            processList = new Uint32Array(candidates);
+          } else {
+            processList = new Uint32Array(total);
+            for (let i = 0; i < total; i++) processList[i] = i;
+          }
+          let added = 0;
+          for (let i = 0; i < processList.length; i++) {
+            const index = processList[i];
+            if (flags[index]) continue;
+            splatMesh.getSplatCenter(index, worldCenter, true);
+
+            let hit = false;
+            for (let s = 0; s < sampleCameras.length; s++) {
+              const pixel = projectToMaskPixel(worldCenter, sampleCameras[s]);
+              if (!pixel) continue;
+              const alphaOffset = (pixel.y * maskCanvas.width + pixel.x) * 4 + 3;
+              if (maskPixels[alphaOffset] > alphaThreshold) {
+                hit = true;
+                break;
+              }
+            }
+
+            if (hit) {
+              flags[index] = 1;
+              added++;
+            }
+
+            if (i % 4000 === 0) {
+              updateProgress((i / processList.length) * 90);
+              await new Promise((resolve) => requestAnimationFrame(resolve));
+            }
+          }
+
+          await refreshViewerAfterCull();
+          updateProgress(100);
+          document.getElementById("loading-text").textContent = `${t("maskApplied")} (+${added})`;
+          setTimeout(() => hideLoading(), 220);
+        } catch (error) {
+          hideLoading();
+          alert(`${t("maskApplyFailed")}: ${error.message}`);
+        } finally {
+          spatialState.maskApplying = false;
+          refreshSpatialUI();
+        }
+      }
+
+      function setMaskEditMode(enabled) {
+        spatialState.maskEditMode = Boolean(enabled);
+        if (maskCanvas) {
+          maskCanvas.classList.toggle("editing", spatialState.maskEditMode);
+        }
+        applyMaskUniforms();
+        refreshSpatialUI();
+      }
+
+      function drawMaskDot(x, y) {
+        const ctx = getMaskContext();
+        if (!ctx) return;
+        const r = Math.max(2, spatialState.maskBrushSize * (window.devicePixelRatio || 1) * 0.5);
+        ctx.save();
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = "rgba(255, 50, 50, 0.9)";
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawMaskStroke(from, to) {
+        const ctx = getMaskContext();
+        if (!ctx) return;
+        const lineWidth = Math.max(3, spatialState.maskBrushSize * (window.devicePixelRatio || 1));
+        ctx.save();
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = "rgba(255, 50, 50, 0.9)";
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function pointerToMaskPoint(event) {
+        if (!maskCanvas) return null;
+        const rect = maskCanvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = ((event.clientX - rect.left) / rect.width) * maskCanvas.width;
+        const y = ((event.clientY - rect.top) / rect.height) * maskCanvas.height;
+        return { x, y };
+      }
+
+      function setupMaskEditor() {
+        if (!maskCanvas) return;
+        resizeMaskCanvas(false);
+        updateMaskTexture(true);
+
+        maskCanvas.addEventListener("pointerdown", (event) => {
+          if (!spatialState.maskEditMode) return;
+          const point = pointerToMaskPoint(event);
+          if (!point) return;
+          const wasEmpty = !spatialState.maskHasPaint;
+          spatialState.maskDrawing = true;
+          spatialState.maskLastPoint = point;
+          drawMaskDot(point.x, point.y);
+          spatialState.maskHasPaint = true;
+          updateMaskTexture(true);
+          applyMaskUniforms();
+          if (wasEmpty) refreshSpatialUI();
+          maskCanvas.setPointerCapture(event.pointerId);
+        });
+
+        maskCanvas.addEventListener("pointermove", (event) => {
+          if (!spatialState.maskEditMode || !spatialState.maskDrawing) return;
+          const point = pointerToMaskPoint(event);
+          if (!point || !spatialState.maskLastPoint) return;
+          drawMaskStroke(spatialState.maskLastPoint, point);
+          spatialState.maskLastPoint = point;
+          spatialState.maskHasPaint = true;
+          updateMaskTexture(true);
+          applyMaskUniforms();
+        });
+
+        const stopDrawing = () => {
+          spatialState.maskDrawing = false;
+          spatialState.maskLastPoint = null;
+        };
+        maskCanvas.addEventListener("pointerup", stopDrawing);
+        maskCanvas.addEventListener("pointercancel", stopDrawing);
+      }
+
+      window.toggleMaskEditor = function () {
+        if (!viewer || spatialState.maskApplying) return;
+        if (!spatialState.maskEditMode) {
+          setMaskEditMode(true);
+          return;
+        }
+        setMaskEditMode(false);
+        bakeMaskToSplatCulling();
+      };
+
+      window.clearMask = async function () {
+        const ctx = getMaskContext();
+        if (!ctx || !maskCanvas) return;
+        ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+        spatialState.maskHasPaint = false;
+        spatialState.maskDrawing = false;
+        spatialState.maskLastPoint = null;
+        if (spatialState.excludedSplatFlags) {
+          spatialState.excludedSplatFlags.fill(0);
+        }
+        spatialState.culledSplatCount = 0;
+        updateMaskTexture(true);
+        applyMaskUniforms();
+        await refreshViewerAfterCull();
+        refreshSpatialUI();
+      };
+
+      window.setMaskBrushSize = function (value) {
+        spatialState.maskBrushSize = clamp(parseInt(value, 10) || 40, 8, 120);
+      };
+
       // ╔════════════════════════════════════════════════════════════════════════╗
       // ║                     📷 相机控制配置 (统一调试入口)                          ║
       // ║  修改此处参数后刷新页面即可生效，所有相机行为由此配置控制                      ║
@@ -2446,7 +3733,7 @@
         // 📏 距离限制 (缩放范围)
         // ─────────────────────────────────────────────────────────
         minDistance: 0.3, // 最小缩放距离 (防止穿模)
-        maxDistance: 10.0, // 最大缩放距离 (防止模型太小)
+        maxDistance: 4.0, // 最大缩放距离 (默认更贴近照片原始构图)
 
         // ─────────────────────────────────────────────────────────
         // 🔄 旋转角度限制 (Front View 模式)
@@ -2459,8 +3746,18 @@
           minPolar: Math.PI / 3, // 上边界: 60° (不能看太顶)
           maxPolar: (2 * Math.PI) / 3, // 下边界: 120° (不能看太底)
           // 距离范围 (与自由模式一致，不做额外限制)
-          minDist: 0.1,
-          maxDist: 20,
+          minDist: 0.35,
+          maxDist: 4.0,
+        },
+
+        // 空间照片模式限制 (更严格)
+        spatialLimits: {
+          minAzimuth: -Math.PI / 12, // -15°
+          maxAzimuth: Math.PI / 12, // +15°
+          minPolar: Math.PI / 2 - Math.PI / 18, // 80°
+          maxPolar: Math.PI / 2 + Math.PI / 18, // 100°
+          minDist: 0.65,
+          maxDist: 1.55,
         },
 
         // ─────────────────────────────────────────────────────────
@@ -2479,6 +3776,25 @@
         // 🎬 动画参数
         // ─────────────────────────────────────────────────────────
         resetAnimationDuration: 800, // 重置相机动画时长 (毫秒)
+        photoFitDuration: 450,
+        photoFitDistance: 1.05,
+
+        // 空间照片动画
+        spatialRecenterDuration: 500,
+        cinematic: {
+          breatheYawAmp: Math.PI / 90, // 2°
+          breathePitchAmp: Math.PI / 120, // 1.5°
+          breatheTargetAmp: 0.025,
+          orbitRatio: 0.8,
+          dollyDistanceAmp: 0.2,
+        },
+        holographic: {
+          maxTiltX: 3.2,
+          maxTiltY: 5.2,
+          maxShiftX: 10,
+          maxShiftY: 7,
+          smoothing: 0.14,
+        },
 
         // ─────────────────────────────────────────────────────────
         // 🔧 阻尼 (惯性/平滑)
@@ -2545,8 +3861,47 @@
       const controlsBar = document.getElementById("controls-bar");
       const zoomTooltip = document.getElementById("zoom-tooltip");
       const canvasContainer = document.getElementById("canvas-container");
+      const featherOverlay = document.getElementById("spatial-feather-overlay");
+      const maskCanvas = document.getElementById("splat-mask-canvas");
       const sidebar = document.getElementById("sidebar");
       const sidebarOverlay = document.getElementById("sidebar-overlay");
+      const spatialBtn = document.getElementById("btn-spatial");
+      const holographicBtn = document.getElementById("btn-holographic");
+      const limitBtn = document.getElementById("btn-limit");
+      const cinematicSelect = document.getElementById("cinematic-pan-select");
+      const speedCurveBtn = document.getElementById("btn-speed-curve");
+      const edgeFilterSelect = document.getElementById("edge-filter-select");
+      const maskEditBtn = document.getElementById("btn-mask-edit");
+      const maskClearBtn = document.getElementById("btn-mask-clear");
+      const maskBrushSelect = document.getElementById("mask-brush-select");
+      const recordFormatSelect = document.getElementById("record-format-select");
+      const recordAspectSelect = document.getElementById("record-aspect-select");
+      const recordBtn = document.getElementById("btn-record");
+      const curveEditorModal = document.getElementById("curve-editor-modal");
+      const curveEditorCanvas = document.getElementById("curve-editor-canvas");
+      const curveInputX1 = document.getElementById("curve-x1");
+      const curveInputY1 = document.getElementById("curve-y1");
+      const curveInputX2 = document.getElementById("curve-x2");
+      const curveInputY2 = document.getElementById("curve-y2");
+      if (cinematicSelect) {
+        spatialState.panStyle = cinematicSelect.value;
+      }
+      if (edgeFilterSelect) {
+        spatialState.edgeFilterLevel = edgeFilterSelect.value;
+      }
+      if (recordFormatSelect) {
+        spatialState.recordFormat = recordFormatSelect.value;
+      }
+      if (recordAspectSelect) {
+        spatialState.recordAspect = recordAspectSelect.value;
+      }
+      if (maskBrushSelect) {
+        spatialState.maskBrushSize = parseInt(maskBrushSelect.value, 10) || 40;
+      }
+      bindHolographicPointerEvents();
+      setupCurveEditorCanvas();
+      syncCurveInputsWithState();
+      setupMaskEditor();
 
       // --- 移动端侧边栏控制 ---
       window.toggleSidebar = function () {
@@ -2575,6 +3930,9 @@
 
       window.toggleControlsBar = function () {
         controlsWrapper.classList.toggle("collapsed");
+        setTimeout(() => {
+          applyEdgeRenderFilter();
+        }, 230);
       };
 
       // --- 操作指南面板切换 ---
@@ -2599,6 +3957,7 @@
       // --- 1. Viewer 初始化 ---
       function initViewer() {
         canvasContainer.innerHTML = "";
+        resizeMaskCanvas(true);
         viewer = new Viewer({
           cameraUp: CAMERA_CONFIG.cameraUp,
           initialCameraPosition: CAMERA_CONFIG.initialPosition,
@@ -2611,6 +3970,7 @@
 
         // 应用所有相机控制配置
         setTimeout(() => {
+          applyViewerWhiteBackground();
           const c = viewer.cameraControls || viewer.controls;
           if (!c) return;
 
@@ -2667,9 +4027,20 @@
         showLoading(t('loadingScene'));
         updateProgress(0, true); // 强制重置进度
         if (window.hideParticles) hideParticles(); // 隐藏粒子背景
+        setMaskEditMode(false);
+        const maskCtx = getMaskContext();
+        if (maskCtx && maskCanvas) {
+          maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+        }
+        spatialState.maskHasPaint = false;
+        spatialState.maskApplying = false;
+        resetSplatCullingState();
+        updateMaskTexture(true);
 
         // 修复：回退到销毁重建模式，解决模型重叠问题
         if (viewer) {
+          stopCinematicLoop();
+          stopHolographicLoop();
           try {
             if (viewer.dispose) viewer.dispose();
           } catch (e) {}
@@ -2692,13 +4063,27 @@
           hideLoading();
           controlsBar.style.display = "flex";
           viewer.start();
+          resetSplatCullingState();
+          ensureSplatCullState();
+          updateMaskTexture(true);
+          applyViewerWhiteBackground();
+          applyEdgeRenderFilter();
+          applyMaskUniforms();
           applyLimits();
 
           // 重置相机到新的初始位置
           const c = viewer.cameraControls || viewer.controls;
           if (c) {
             c.reset(); // 重置到 initialCameraPosition
+            fitCameraToPhotoFrame();
           }
+          if (spatialState.enabled) {
+            recenterToSafeZone(CAMERA_CONFIG.photoFitDuration + 120);
+            if (spatialState.panStyle !== "NONE") {
+              startCinematicLoop(true);
+            }
+          }
+          refreshSpatialUI();
         } catch (e) {
           hideLoading();
           console.error("Viewer Error:", e);
@@ -2944,9 +4329,11 @@
       // 强制调整 viewer canvas 尺寸
       function resizeViewer() {
         if (!viewer) return;
-        
+
         const container = document.getElementById("canvas-container");
         if (!container) return;
+
+        resizeMaskCanvas(true);
         
         const width = container.clientWidth;
         const height = container.clientHeight;
@@ -2968,6 +4355,7 @@
           viewer.camera.aspect = width / height;
           viewer.camera.updateProjectionMatrix();
         }
+        applyEdgeRenderFilter();
       }
       
       // 防抖定时器
@@ -2979,6 +4367,8 @@
         resizeDebounceTimer = setTimeout(() => {
           if (viewer) {
             resizeViewer();
+          } else {
+            resizeMaskCanvas(true);
           }
         }, 200);
       });
@@ -3339,20 +4729,482 @@
 
       // --- 5. 相机控制 ---
 
+      function getActiveLimitConfig() {
+        if (spatialState.enabled) return CAMERA_CONFIG.spatialLimits;
+        return isLimitsOn ? CAMERA_CONFIG.limits : CAMERA_CONFIG.freeMode;
+      }
+
+      function setCameraFromSpherical(controls, radius, phi, theta, target) {
+        const spherical = new THREE.Spherical(radius, phi, theta);
+        const offset = new THREE.Vector3().setFromSpherical(spherical);
+        controls.target.copy(target);
+        controls.object.position.copy(target).add(offset);
+        controls.object.lookAt(target);
+        controls.update();
+      }
+
+      function getCurrentSpherical(controls) {
+        const offset = controls.object.position.clone().sub(controls.target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+        return {
+          radius: spherical.radius,
+          phi: spherical.phi,
+          theta: spherical.theta,
+        };
+      }
+
+      function fitCameraToPhotoFrame(duration = CAMERA_CONFIG.photoFitDuration) {
+        const c = getControls();
+        if (!c || !c.object) return;
+
+        const current = getCurrentSpherical(c);
+        const cfg = getActiveLimitConfig();
+        const target = {
+          theta: clamp(0, cfg.minAzimuth, cfg.maxAzimuth),
+          phi: clamp(Math.PI / 2, cfg.minPolar, cfg.maxPolar),
+          radius: clamp(CAMERA_CONFIG.photoFitDistance, cfg.minDist, cfg.maxDist),
+        };
+        const startTarget = c.target.clone();
+        const startTime = performance.now();
+
+        function animate(now) {
+          const ratio = Math.min((now - startTime) / duration, 1);
+          const eased = easeOutCubic(ratio);
+          setCameraFromSpherical(
+            c,
+            lerp(current.radius, target.radius, eased),
+            lerp(current.phi, target.phi, eased),
+            lerp(current.theta, target.theta, eased),
+            startTarget
+          );
+          if (ratio < 1) {
+            requestAnimationFrame(animate);
+          }
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      function refreshLimitButtonUI() {
+        if (!limitBtn) return;
+        const active = spatialState.enabled || isLimitsOn;
+        limitBtn.classList.toggle("active", active);
+        limitBtn.disabled = spatialState.enabled;
+
+        const textEl = limitBtn.querySelector("span");
+        if (textEl) {
+          const key = active ? "frontView" : "freeView";
+          textEl.setAttribute("data-i18n", key);
+          textEl.textContent = t(key);
+        }
+      }
+
+      function refreshSpatialUI() {
+        if (spatialBtn) {
+          spatialBtn.classList.toggle("active", spatialState.enabled);
+        }
+        if (holographicBtn) {
+          holographicBtn.classList.toggle("active", spatialState.holographicEnabled);
+          holographicBtn.disabled = spatialState.isRecording;
+        }
+        if (cinematicSelect) {
+          cinematicSelect.value = spatialState.panStyle;
+          cinematicSelect.disabled = spatialState.isRecording;
+        }
+        updateSpeedCurveButton();
+        if (edgeFilterSelect) {
+          edgeFilterSelect.value = spatialState.edgeFilterLevel;
+          edgeFilterSelect.disabled = spatialState.isRecording;
+        }
+        if (maskEditBtn) {
+          maskEditBtn.classList.toggle("active", spatialState.maskEditMode);
+          maskEditBtn.disabled = spatialState.isRecording || spatialState.maskApplying;
+          const textEl = maskEditBtn.querySelector("span");
+          if (textEl) {
+            const key = spatialState.maskEditMode ? "maskDone" : "maskEdit";
+            textEl.setAttribute("data-i18n", key);
+            textEl.textContent = t(key);
+          }
+        }
+        if (maskClearBtn) {
+          maskClearBtn.disabled =
+            spatialState.isRecording ||
+            spatialState.maskApplying ||
+            (!spatialState.maskHasPaint && spatialState.culledSplatCount <= 0);
+        }
+        if (maskBrushSelect) {
+          maskBrushSelect.value = String(spatialState.maskBrushSize);
+          maskBrushSelect.disabled = spatialState.isRecording || spatialState.maskApplying;
+        }
+        if (recordFormatSelect) {
+          recordFormatSelect.value = spatialState.recordFormat;
+          recordFormatSelect.disabled = spatialState.isRecording;
+        }
+        if (recordAspectSelect) {
+          recordAspectSelect.value = spatialState.recordAspect;
+          recordAspectSelect.disabled = spatialState.isRecording;
+        }
+        if (recordBtn) {
+          recordBtn.classList.toggle("active", spatialState.isRecording);
+          recordBtn.disabled = spatialState.isRecording;
+          const textEl = recordBtn.querySelector("span");
+          if (textEl) {
+            const key = spatialState.isRecording ? "recording" : "record";
+            textEl.setAttribute("data-i18n", key);
+            textEl.textContent = t(key);
+          }
+        }
+        if (featherOverlay) {
+          applyEdgeFilterLevel();
+          featherOverlay.classList.toggle(
+            "active",
+            spatialState.enabled && spatialState.edgeFilterLevel !== "OFF"
+          );
+        }
+        canvasContainer.classList.toggle("holographic-active", spatialState.holographicEnabled);
+      }
+
+      function getEdgeFilterPreset(level) {
+        const presets = {
+          OFF: {
+            overlay: { side: 0.0, mid: 0.0, out: 0.0 },
+            render: {
+              fadeStart: 0.995,
+              fadeEnd: 1.0,
+              hardCut: false,
+              verticalWeight: 0.85,
+              sideOnlyBlend: 1.0,
+              clipLeft: 0.0,
+              clipRight: 0.0,
+              clipTop: 0.0,
+              clipBottom: 0.0,
+              splatScale: 1.0,
+            },
+          },
+          LIGHT: {
+            overlay: { side: 0.32, mid: 0.2, out: 0.52 },
+            render: {
+              fadeStart: 0.84,
+              fadeEnd: 0.92,
+              hardCut: false,
+              verticalWeight: 0.88,
+              sideOnlyBlend: 0.75,
+              clipLeft: 0.02,
+              clipRight: 0.02,
+              clipTop: 0.0,
+              clipBottom: 0.0,
+              splatScale: 0.975,
+            },
+          },
+          MEDIUM: {
+            overlay: { side: 0.52, mid: 0.26, out: 0.58 },
+            render: {
+              fadeStart: 0.78,
+              fadeEnd: 0.88,
+              hardCut: true,
+              verticalWeight: 0.92,
+              sideOnlyBlend: 0.9,
+              clipLeft: 0.05,
+              clipRight: 0.05,
+              clipTop: 0.0,
+              clipBottom: 0.0,
+              splatScale: 0.94,
+            },
+          },
+          STRONG: {
+            overlay: { side: 0.72, mid: 0.3, out: 0.6 },
+            render: {
+              fadeStart: 0.72,
+              fadeEnd: 0.84,
+              hardCut: true,
+              verticalWeight: 0.96,
+              sideOnlyBlend: 1.0,
+              clipLeft: 0.08,
+              clipRight: 0.08,
+              clipTop: 0.0,
+              clipBottom: 0.0,
+              splatScale: 0.9,
+            },
+          },
+          EXTREME: {
+            overlay: { side: 0.82, mid: 0.34, out: 0.62 },
+            render: {
+              fadeStart: 0.66,
+              fadeEnd: 0.78,
+              hardCut: true,
+              verticalWeight: 1.0,
+              sideOnlyBlend: 1.0,
+              clipLeft: 0.11,
+              clipRight: 0.11,
+              clipTop: 0.0,
+              clipBottom: 0.0,
+              splatScale: 0.86,
+            },
+          },
+        };
+        return presets[level] || presets.STRONG;
+      }
+
+      function patchSplatMaterialForEdgeFilter() {
+        if (!viewer || typeof viewer.getSplatMesh !== "function") return null;
+        const splatMesh = viewer.getSplatMesh();
+        const material = splatMesh && splatMesh.material;
+        if (!material || typeof material.vertexShader !== "string" || typeof material.fragmentShader !== "string") {
+          return null;
+        }
+
+        if (material.userData && material.userData.edgeFilterPatched) return splatMesh;
+
+        let vertexShader = material.vertexShader;
+        let fragmentShader = material.fragmentShader;
+        const vertexAnchor = "uniform float splatScale;";
+        const varyingAnchor = "varying vec2 vPosition;";
+        const ndcAnchor = "vec3 ndcCenter = clipCenter.xyz / clipCenter.w;";
+        const opacityAnchor = "float opacity = exp(-0.5 * A) * vColor.a;";
+
+        if (
+          !vertexShader.includes(vertexAnchor) ||
+          !vertexShader.includes(varyingAnchor) ||
+          !vertexShader.includes(ndcAnchor) ||
+          !fragmentShader.includes(varyingAnchor) ||
+          !fragmentShader.includes(opacityAnchor)
+        ) {
+          return null;
+        }
+
+        vertexShader = vertexShader.replace(
+          vertexAnchor,
+          `${vertexAnchor}\n        uniform vec4 edgeFilterParams;\n        uniform vec2 edgeFilterExtra;`
+        );
+        vertexShader = vertexShader.replace(
+          varyingAnchor,
+          `${varyingAnchor}\n        varying float vEdgeFade;`
+        );
+        vertexShader = vertexShader.replace(
+          ndcAnchor,
+          `${ndcAnchor}\n\n            float sideMetric = abs(ndcCenter.x);\n            float radialMetric = max(abs(ndcCenter.x), abs(ndcCenter.y) * edgeFilterExtra.x);\n            float sideFade = 1.0 - smoothstep(edgeFilterParams.x, edgeFilterParams.y, sideMetric);\n            float radialFade = 1.0 - smoothstep(edgeFilterParams.x, edgeFilterParams.y, radialMetric);\n            float edgeFade = mix(radialFade, sideFade, edgeFilterExtra.y);\n            if (edgeFilterParams.z > 0.5 && sideMetric > edgeFilterParams.y) {\n                gl_Position = vec4(0.0, 0.0, 2.0, 1.0);\n                return;\n            }\n            vEdgeFade = edgeFade;`
+        );
+
+        fragmentShader = fragmentShader.replace(
+          varyingAnchor,
+          `uniform vec2 viewport;\n            uniform vec4 edgeViewportClip;\n            uniform sampler2D edgeMaskTexture;\n            uniform float edgeMaskEnabled;\n            ${varyingAnchor}\n            varying float vEdgeFade;`
+        );
+        fragmentShader = fragmentShader.replace(
+          opacityAnchor,
+          "vec2 screenUv = gl_FragCoord.xy / viewport;\n                if (screenUv.x < edgeViewportClip.x || screenUv.x > (1.0 - edgeViewportClip.y) || screenUv.y > (1.0 - edgeViewportClip.z) || screenUv.y < edgeViewportClip.w) discard;\n                vec2 maskUv = vec2(screenUv.x, 1.0 - screenUv.y);\n                if (edgeMaskEnabled > 0.5 && texture2D(edgeMaskTexture, maskUv).a > 0.08) discard;\n                float opacity = exp(-0.5 * A) * vColor.a * vEdgeFade;"
+        );
+
+        material.vertexShader = vertexShader;
+        material.fragmentShader = fragmentShader;
+        material.uniforms.edgeFilterParams = {
+          value: new THREE.Vector4(0.8, 0.9, 1.0, 0.9),
+        };
+        material.uniforms.edgeFilterExtra = {
+          value: new THREE.Vector2(0.9, 1.0),
+        };
+        material.uniforms.edgeViewportClip = {
+          value: new THREE.Vector4(0.0, 0.0, 0.0, 0.0),
+        };
+        material.uniforms.edgeMaskTexture = {
+          value: spatialState.maskTexture || null,
+        };
+        material.uniforms.edgeMaskEnabled = {
+          value: 0.0,
+        };
+        material.userData = material.userData || {};
+        material.userData.edgeFilterPatched = true;
+        material.needsUpdate = true;
+
+        return splatMesh;
+      }
+
+      function applyEdgeRenderFilter() {
+        const activeLevel = spatialState.enabled ? spatialState.edgeFilterLevel : "OFF";
+        const splatMesh = patchSplatMaterialForEdgeFilter();
+        if (!splatMesh || !splatMesh.material || !splatMesh.material.uniforms.edgeFilterParams) return;
+
+        const cfg = getEdgeFilterPreset(activeLevel).render;
+        const hardCutFlag = cfg.hardCut ? 1.0 : 0.0;
+        splatMesh.material.uniforms.edgeFilterParams.value.set(
+          cfg.fadeStart,
+          cfg.fadeEnd,
+          hardCutFlag,
+          0.0
+        );
+        if (splatMesh.material.uniforms.edgeFilterExtra) {
+          splatMesh.material.uniforms.edgeFilterExtra.value.set(
+            cfg.verticalWeight,
+            cfg.sideOnlyBlend
+          );
+        }
+        if (splatMesh.material.uniforms.edgeViewportClip) {
+          splatMesh.material.uniforms.edgeViewportClip.value.set(
+            cfg.clipLeft,
+            cfg.clipRight,
+            cfg.clipTop,
+            cfg.clipBottom
+          );
+        }
+        splatMesh.material.uniformsNeedUpdate = true;
+
+        if (typeof splatMesh.setSplatScale === "function") {
+          splatMesh.setSplatScale(cfg.splatScale);
+        }
+
+        applyMaskUniforms();
+      }
+
+      function applyEdgeFilterLevel() {
+        const activeLevel = spatialState.enabled ? spatialState.edgeFilterLevel : "OFF";
+        const preset = getEdgeFilterPreset(activeLevel);
+        if (featherOverlay) {
+          featherOverlay.style.setProperty("--edge-side-alpha", String(preset.overlay.side));
+          featherOverlay.style.setProperty("--edge-rad-mid", String(preset.overlay.mid));
+          featherOverlay.style.setProperty("--edge-rad-out", String(preset.overlay.out));
+        }
+        applyEdgeRenderFilter();
+      }
+
+      function resetHolographicTransform() {
+        spatialState.holoTargetX = 0;
+        spatialState.holoTargetY = 0;
+        spatialState.holoCurrentX = 0;
+        spatialState.holoCurrentY = 0;
+        canvasContainer.style.setProperty("--holo-tilt-x", "0deg");
+        canvasContainer.style.setProperty("--holo-tilt-y", "0deg");
+        canvasContainer.style.setProperty("--holo-shift-x", "0px");
+        canvasContainer.style.setProperty("--holo-shift-y", "0px");
+      }
+
+      function stopHolographicLoop() {
+        if (spatialState.holographicAnimationId) {
+          cancelAnimationFrame(spatialState.holographicAnimationId);
+          spatialState.holographicAnimationId = null;
+        }
+        resetHolographicTransform();
+      }
+
+      function updateHolographicPointer(clientX, clientY) {
+        const rect = canvasContainer.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        const y = ((clientY - rect.top) / rect.height) * 2 - 1;
+        spatialState.holoTargetX = clamp(x, -1, 1);
+        spatialState.holoTargetY = clamp(y, -1, 1);
+      }
+
+      function bindHolographicPointerEvents() {
+        canvasContainer.addEventListener(
+          "pointermove",
+          (e) => {
+            if (!spatialState.holographicEnabled) return;
+            updateHolographicPointer(e.clientX, e.clientY);
+          },
+          { passive: true }
+        );
+
+        const resetPointer = () => {
+          spatialState.holoTargetX = 0;
+          spatialState.holoTargetY = 0;
+        };
+
+        canvasContainer.addEventListener("pointerleave", resetPointer);
+        canvasContainer.addEventListener("pointercancel", resetPointer);
+        window.addEventListener("blur", resetPointer);
+      }
+
+      function startHolographicLoop() {
+        if (!spatialState.holographicEnabled) {
+          stopHolographicLoop();
+          return;
+        }
+        if (spatialState.holographicAnimationId) return;
+
+        const cfg = CAMERA_CONFIG.holographic;
+        function animate() {
+          if (!spatialState.holographicEnabled) {
+            stopHolographicLoop();
+            return;
+          }
+
+          spatialState.holoCurrentX = lerp(
+            spatialState.holoCurrentX,
+            spatialState.holoTargetX,
+            cfg.smoothing
+          );
+          spatialState.holoCurrentY = lerp(
+            spatialState.holoCurrentY,
+            spatialState.holoTargetY,
+            cfg.smoothing
+          );
+
+          const tiltX = -spatialState.holoCurrentY * cfg.maxTiltX;
+          const tiltY = spatialState.holoCurrentX * cfg.maxTiltY;
+          const shiftX = spatialState.holoCurrentX * cfg.maxShiftX;
+          const shiftY = spatialState.holoCurrentY * cfg.maxShiftY;
+
+          canvasContainer.style.setProperty("--holo-tilt-x", `${tiltX.toFixed(3)}deg`);
+          canvasContainer.style.setProperty("--holo-tilt-y", `${tiltY.toFixed(3)}deg`);
+          canvasContainer.style.setProperty("--holo-shift-x", `${shiftX.toFixed(3)}px`);
+          canvasContainer.style.setProperty("--holo-shift-y", `${shiftY.toFixed(3)}px`);
+
+          spatialState.holographicAnimationId = requestAnimationFrame(animate);
+        }
+
+        spatialState.holographicAnimationId = requestAnimationFrame(animate);
+      }
+
+      function recenterToSafeZone(duration = CAMERA_CONFIG.spatialRecenterDuration) {
+        const c = getControls();
+        if (!c || !c.object) return;
+        const current = getCurrentSpherical(c);
+        const cfg = getActiveLimitConfig();
+        const target = {
+          theta: clamp(current.theta, cfg.minAzimuth, cfg.maxAzimuth),
+          phi: clamp(current.phi, cfg.minPolar, cfg.maxPolar),
+          radius: clamp(current.radius, cfg.minDist, cfg.maxDist),
+        };
+
+        const unchanged =
+          Math.abs(current.theta - target.theta) < 1e-4 &&
+          Math.abs(current.phi - target.phi) < 1e-4 &&
+          Math.abs(current.radius - target.radius) < 1e-4;
+        if (unchanged) {
+          applyLimits();
+          return;
+        }
+
+        const startTarget = c.target.clone();
+        const startTime = performance.now();
+        function animate(now) {
+          const ratio = Math.min((now - startTime) / duration, 1);
+          const eased = easeOutCubic(ratio);
+          setCameraFromSpherical(
+            c,
+            lerp(current.radius, target.radius, eased),
+            lerp(current.phi, target.phi, eased),
+            lerp(current.theta, target.theta, eased),
+            startTarget
+          );
+          if (ratio < 1) {
+            requestAnimationFrame(animate);
+          } else {
+            applyLimits();
+          }
+        }
+        requestAnimationFrame(animate);
+      }
+
       window.toggleLimits = function () {
-        if (!viewer) return;
+        if (!viewer || spatialState.enabled) return;
         isLimitsOn = !isLimitsOn;
-        const btn = document.getElementById("btn-limit");
-        btn.classList.toggle("active", isLimitsOn);
-        btn.innerHTML = isLimitsOn
-          ? `<svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg> Front View`
-          : `<svg width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" /></svg> Free View`;
+        refreshLimitButtonUI();
         applyLimits();
       };
 
       window.resetCamera = function () {
         if (viewer) {
-          const c = viewer.cameraControls || viewer.controls;
+          const c = getControls();
           if (c) {
             // 1. Capture current state
             const startPos = new THREE.Vector3().copy(c.object.position);
@@ -3399,11 +5251,10 @@
 
       function applyLimits() {
         if (!viewer) return;
-        const c = viewer.cameraControls || viewer.controls;
+        const c = getControls();
         if (!c) return;
 
-        // 根据 isLimitsOn 状态选择配置
-        const cfg = isLimitsOn ? CAMERA_CONFIG.limits : CAMERA_CONFIG.freeMode;
+        const cfg = getActiveLimitConfig();
 
         c.minAzimuthAngle = cfg.minAzimuth;
         c.maxAzimuthAngle = cfg.maxAzimuth;
@@ -3413,7 +5264,504 @@
         c.maxDistance = cfg.maxDist;
 
         c.update();
+        refreshLimitButtonUI();
       }
+
+      function isCinematicRunning() {
+        return spatialState.animationId !== null;
+      }
+
+      function stopCinematicLoop() {
+        if (spatialState.animationId) {
+          cancelAnimationFrame(spatialState.animationId);
+          spatialState.animationId = null;
+        }
+        const camera = viewer && viewer.camera;
+        if (camera && spatialState.baseCamera) {
+          camera.fov = spatialState.baseCamera.fov;
+          camera.updateProjectionMatrix();
+        }
+        if (spatialState.pausedGyro) {
+          spatialState.pausedGyro = false;
+          if (!gyroManager.isEnabled) enableGyro();
+        }
+        if (spatialState.pausedJoystick) {
+          spatialState.pausedJoystick = false;
+          if (!joystick.isEnabled) toggleJoystick();
+        }
+      }
+
+      function captureBaseCameraState() {
+        const c = getControls();
+        const camera = viewer && viewer.camera;
+        if (!c || !camera) return null;
+        const spherical = getCurrentSpherical(c);
+        return {
+          theta: spherical.theta,
+          phi: spherical.phi,
+          radius: spherical.radius,
+          target: c.target.clone(),
+          fov: camera.fov,
+        };
+      }
+
+      function applyCinematicFrame(progress01) {
+        const c = getControls();
+        const camera = viewer && viewer.camera;
+        if (!c || !camera || !spatialState.baseCamera) return;
+
+        const cfg = CAMERA_CONFIG.cinematic;
+        const limits = CAMERA_CONFIG.spatialLimits;
+        const base = spatialState.baseCamera;
+        const easedProgress = getEasedCinematicProgress(progress01);
+        const cycle = easedProgress * Math.PI * 2 * spatialState.panSpeed;
+        const panStyle = spatialState.panStyle;
+        const orbitRange = (limits.maxAzimuth - limits.minAzimuth) * 0.5 * cfg.orbitRatio;
+
+        let theta = base.theta;
+        let phi = base.phi;
+        let radius = base.radius;
+        const target = base.target.clone();
+        const dollyActive =
+          panStyle === "DOLLY_ZOOM" ||
+          panStyle === "ORBIT_DOLLY" ||
+          panStyle === "BREATHE_DOLLY";
+
+        if (!dollyActive && Math.abs(camera.fov - base.fov) > 1e-4) {
+          camera.fov = base.fov;
+          camera.updateProjectionMatrix();
+        }
+
+        if (panStyle === "BREATHE") {
+          theta += Math.sin(cycle) * cfg.breatheYawAmp;
+          phi += Math.cos(cycle * 0.8) * cfg.breathePitchAmp;
+          target.x += Math.sin(cycle * 1.15) * cfg.breatheTargetAmp;
+          target.y += Math.cos(cycle * 0.85) * cfg.breatheTargetAmp;
+        } else if (panStyle === "BREATHE_DOLLY") {
+          theta += Math.sin(cycle) * cfg.breatheYawAmp * 0.72;
+          phi += Math.cos(cycle * 0.84) * cfg.breathePitchAmp * 0.72;
+          target.x += Math.sin(cycle * 1.1) * cfg.breatheTargetAmp * 0.75;
+          target.y += Math.cos(cycle * 0.8) * cfg.breatheTargetAmp * 0.58;
+          radius =
+            base.radius +
+            Math.sin(cycle * 0.92 + Math.PI / 4) * cfg.dollyDistanceAmp * 0.82;
+          const clamped = clamp(radius, limits.minDist, limits.maxDist);
+          const fovRad = 2 * Math.atan(spatialState.fovScaleConstant / clamped);
+          camera.fov = THREE.MathUtils.radToDeg(fovRad);
+          camera.updateProjectionMatrix();
+          radius = clamped;
+        } else if (panStyle === "ORBIT") {
+          theta = base.theta + Math.sin(cycle) * orbitRange;
+        } else if (panStyle === "DOLLY_ZOOM") {
+          radius = base.radius + Math.sin(cycle) * cfg.dollyDistanceAmp;
+          const clamped = clamp(radius, limits.minDist, limits.maxDist);
+          const fovRad = 2 * Math.atan(spatialState.fovScaleConstant / clamped);
+          camera.fov = THREE.MathUtils.radToDeg(fovRad);
+          camera.updateProjectionMatrix();
+          radius = clamped;
+        } else if (panStyle === "ORBIT_DOLLY") {
+          theta = base.theta + Math.sin(cycle) * orbitRange * 0.92;
+          radius = base.radius + Math.sin(cycle * 0.92 + Math.PI / 3) * cfg.dollyDistanceAmp * 0.92;
+          const clamped = clamp(radius, limits.minDist, limits.maxDist);
+          const fovRad = 2 * Math.atan(spatialState.fovScaleConstant / clamped);
+          camera.fov = THREE.MathUtils.radToDeg(fovRad);
+          camera.updateProjectionMatrix();
+          radius = clamped;
+        }
+
+        theta = clamp(theta, limits.minAzimuth, limits.maxAzimuth);
+        phi = clamp(phi, limits.minPolar, limits.maxPolar);
+        radius = clamp(radius, limits.minDist, limits.maxDist);
+        setCameraFromSpherical(c, radius, phi, theta, target);
+      }
+
+      function startCinematicLoop(resetPhase = false) {
+        if (!spatialState.enabled || spatialState.panStyle === "NONE") {
+          stopCinematicLoop();
+          return;
+        }
+
+        const c = getControls();
+        const camera = viewer && viewer.camera;
+        if (!c || !camera) return;
+
+        if (gyroManager.isEnabled) {
+          spatialState.pausedGyro = true;
+          disableGyro();
+        }
+        if (joystick.isEnabled) {
+          spatialState.pausedJoystick = true;
+          toggleJoystick();
+        }
+        Object.keys(keyState).forEach((k) => (keyState[k] = false));
+        if (keyboardAnimationId) {
+          cancelAnimationFrame(keyboardAnimationId);
+          keyboardAnimationId = null;
+        }
+
+        spatialState.baseCamera = captureBaseCameraState();
+        if (!spatialState.baseCamera) return;
+        spatialState.fovScaleConstant =
+          Math.tan(THREE.MathUtils.degToRad(spatialState.baseCamera.fov * 0.5)) *
+          spatialState.baseCamera.radius;
+
+        if (spatialState.animationId) {
+          cancelAnimationFrame(spatialState.animationId);
+          spatialState.animationId = null;
+        }
+        if (resetPhase || !spatialState.startTime) {
+          spatialState.startTime = performance.now();
+        }
+
+        function animate(now) {
+          if (!spatialState.enabled || spatialState.panStyle === "NONE") {
+            stopCinematicLoop();
+            return;
+          }
+          const elapsed = now - spatialState.startTime;
+          const progress01 = (elapsed % spatialState.loopDurationMs) / spatialState.loopDurationMs;
+          applyCinematicFrame(progress01);
+          spatialState.animationId = requestAnimationFrame(animate);
+        }
+        spatialState.animationId = requestAnimationFrame(animate);
+      }
+
+      window.setCinematicPanStyle = function (style) {
+        spatialState.panStyle = style;
+        refreshSpatialUI();
+        if (spatialState.enabled) {
+          startCinematicLoop(true);
+        }
+      };
+
+      window.setEdgeFilterLevel = function (level) {
+        spatialState.edgeFilterLevel = level;
+        refreshSpatialUI();
+      };
+
+      window.toggleHolographicMode = function () {
+        if (!viewer) return;
+        if (!spatialState.enabled) {
+          spatialState.enabled = true;
+          isLimitsOn = true;
+          applyLimits();
+          recenterToSafeZone(CAMERA_CONFIG.spatialRecenterDuration);
+        }
+        spatialState.holographicEnabled = !spatialState.holographicEnabled;
+        if (spatialState.holographicEnabled) {
+          startHolographicLoop();
+        } else {
+          stopHolographicLoop();
+        }
+        refreshSpatialUI();
+      };
+
+      window.toggleSpatialMode = function () {
+        if (!viewer) return;
+        spatialState.enabled = !spatialState.enabled;
+
+        if (spatialState.enabled) {
+          isLimitsOn = true;
+          applyLimits();
+          recenterToSafeZone(CAMERA_CONFIG.spatialRecenterDuration);
+          if (spatialState.panStyle !== "NONE") {
+            startCinematicLoop(true);
+          }
+          if (spatialState.holographicEnabled) {
+            startHolographicLoop();
+          }
+        } else {
+          stopCinematicLoop();
+          stopHolographicLoop();
+          spatialState.holographicEnabled = false;
+          applyLimits();
+        }
+
+        refreshSpatialUI();
+      };
+
+      function getViewerCanvas() {
+        return canvasContainer ? canvasContainer.querySelector("canvas") : null;
+      }
+
+      const RECORD_FORMAT_CONFIG = {
+        WEBM: {
+          extension: "webm",
+          captureCandidates: [
+            "video/webm;codecs=vp9,opus",
+            "video/webm;codecs=vp8,opus",
+            "video/webm",
+          ],
+          transcodeTarget: null,
+        },
+        MP4: {
+          extension: "mp4",
+          captureCandidates: [
+            "video/webm;codecs=vp9,opus",
+            "video/webm;codecs=vp8,opus",
+            "video/webm",
+          ],
+          transcodeTarget: "mp4",
+        },
+        WEBP: {
+          extension: "webp",
+          captureCandidates: [
+            "video/webm;codecs=vp9,opus",
+            "video/webm;codecs=vp8,opus",
+            "video/webm",
+          ],
+          transcodeTarget: "webp",
+        },
+      };
+
+      const ASPECT_RATIO_MAP = {
+        ORIGINAL: null,
+        "16_9": 16 / 9,
+        "9_16": 9 / 16,
+        "1_1": 1,
+        "4_3": 4 / 3,
+        "3_4": 3 / 4,
+      };
+
+      function pickSupportedMime(candidates) {
+        for (const mime of candidates) {
+          if (MediaRecorder.isTypeSupported(mime)) return mime;
+        }
+        return "";
+      }
+
+      function buildRecordingPlan(targetFormat) {
+        const selected = RECORD_FORMAT_CONFIG[targetFormat] || RECORD_FORMAT_CONFIG.WEBM;
+        const captureMime = pickSupportedMime(selected.captureCandidates || []);
+        if (!captureMime) {
+          return {
+            captureMime: "",
+            outputFormat: "WEBM",
+            outputExtension: "webm",
+            needsTranscode: false,
+          };
+        }
+
+        const transcodeTarget = selected.transcodeTarget;
+        return {
+          captureMime,
+          outputFormat: targetFormat,
+          outputExtension: selected.extension,
+          needsTranscode: Boolean(transcodeTarget),
+        };
+      }
+
+      function createRecordingSurface(sourceCanvas, aspectKey) {
+        const sourceWidth = sourceCanvas.width || sourceCanvas.clientWidth;
+        const sourceHeight = sourceCanvas.height || sourceCanvas.clientHeight;
+        if (!sourceWidth || !sourceHeight) {
+          throw new Error("invalid source canvas size");
+        }
+
+        const targetRatio = ASPECT_RATIO_MAP[aspectKey] ?? null;
+        let cropWidth = sourceWidth;
+        let cropHeight = sourceHeight;
+
+        if (targetRatio) {
+          const sourceRatio = sourceWidth / sourceHeight;
+          if (sourceRatio > targetRatio) {
+            cropWidth = Math.round(sourceHeight * targetRatio);
+          } else {
+            cropHeight = Math.round(sourceWidth / targetRatio);
+          }
+        }
+
+        const sx = Math.max(0, Math.floor((sourceWidth - cropWidth) / 2));
+        const sy = Math.max(0, Math.floor((sourceHeight - cropHeight) / 2));
+
+        const recordingCanvas = document.createElement("canvas");
+        recordingCanvas.width = cropWidth;
+        recordingCanvas.height = cropHeight;
+        const ctx = recordingCanvas.getContext("2d", {
+          alpha: false,
+          desynchronized: true,
+        });
+        if (!ctx) {
+          throw new Error("record canvas context unavailable");
+        }
+
+        const drawFrame = () => {
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, cropWidth, cropHeight);
+          ctx.drawImage(sourceCanvas, sx, sy, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+        };
+
+        drawFrame();
+        return {
+          canvas: recordingCanvas,
+          drawFrame,
+          width: cropWidth,
+          height: cropHeight,
+        };
+      }
+
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      async function transcodeRecordingBlob(blob, targetFormat, baseName) {
+        const formData = new FormData();
+        formData.append("video", blob, `${baseName}_spatial.webm`);
+        formData.append("target_format", targetFormat.toLowerCase());
+        formData.append("base_name", baseName);
+
+        const res = await fetch("/api/transcode-record", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!res.ok) {
+          let msg = t("transcodeFailed");
+          try {
+            const data = await res.json();
+            if (data && data.error) msg = data.error;
+          } catch (_) {}
+          throw new Error(msg);
+        }
+
+        return await res.blob();
+      }
+
+      window.setRecordFormat = function (format) {
+        spatialState.recordFormat = format;
+        refreshSpatialUI();
+      };
+
+      window.setRecordAspect = function (aspect) {
+        spatialState.recordAspect = aspect;
+        refreshSpatialUI();
+      };
+
+      window.recordSpatialClip = async function () {
+        if (spatialState.isRecording) return;
+        if (!viewer || !currentModelId) {
+          alert(t("selectModelFirst"));
+          return;
+        }
+        if (spatialState.maskEditMode) {
+          setMaskEditMode(false);
+        }
+
+        const canvas = getViewerCanvas();
+        if (!canvas || typeof canvas.captureStream !== "function" || typeof MediaRecorder === "undefined") {
+          alert(t("recordNotSupported"));
+          return;
+        }
+
+        if (!spatialState.enabled) {
+          spatialState.enabled = true;
+          isLimitsOn = true;
+          applyLimits();
+          recenterToSafeZone(CAMERA_CONFIG.spatialRecenterDuration);
+        }
+        if (spatialState.panStyle === "NONE") {
+          spatialState.panStyle = "ORBIT";
+        }
+
+        const requestedFormat =
+          (recordFormatSelect && recordFormatSelect.value) || spatialState.recordFormat || "WEBM";
+        const requestedAspect =
+          (recordAspectSelect && recordAspectSelect.value) || spatialState.recordAspect || "ORIGINAL";
+        spatialState.recordFormat = requestedFormat;
+        spatialState.recordAspect = requestedAspect;
+        const plan = buildRecordingPlan(requestedFormat);
+        if (!plan.captureMime) {
+          alert(t("recordNotSupported"));
+          return;
+        }
+
+        let progressTimer = null;
+        let drawAnimationId = null;
+        let stream = null;
+        try {
+          spatialState.isRecording = true;
+          refreshSpatialUI();
+          showLoading(t("recordingClip"));
+          updateProgress(0, true);
+
+          startCinematicLoop(true);
+          await new Promise((resolve) => setTimeout(resolve, 60));
+
+          const recordingSurface = createRecordingSurface(canvas, requestedAspect);
+          const drawLoop = () => {
+            recordingSurface.drawFrame();
+            drawAnimationId = requestAnimationFrame(drawLoop);
+          };
+          drawAnimationId = requestAnimationFrame(drawLoop);
+
+          const chunks = [];
+          stream = recordingSurface.canvas.captureStream(30);
+          const recorder = new MediaRecorder(stream, { mimeType: plan.captureMime });
+
+          recorder.ondataavailable = (event) => {
+            if (event.data && event.data.size > 0) chunks.push(event.data);
+          };
+
+          const stopPromise = new Promise((resolve, reject) => {
+            recorder.onerror = () => reject(new Error("recorder error"));
+            recorder.onstop = resolve;
+          });
+
+          recorder.start(200);
+          const start = performance.now();
+          progressTimer = setInterval(() => {
+            const ratio = Math.min((performance.now() - start) / spatialState.loopDurationMs, 1);
+            updateProgress(ratio * 95);
+          }, 120);
+
+          setTimeout(() => recorder.stop(), spatialState.loopDurationMs);
+          await stopPromise;
+          clearInterval(progressTimer);
+
+          const recordedBlob = new Blob(chunks, { type: plan.captureMime || "video/webm" });
+          let outputBlob = recordedBlob;
+          let outputExt = plan.outputExtension;
+
+          if (plan.needsTranscode) {
+            document.getElementById("loading-text").textContent = t("transcodingVideo");
+            updateProgress(97);
+            try {
+              outputBlob = await transcodeRecordingBlob(recordedBlob, requestedFormat, currentModelId);
+            } catch (transcodeError) {
+              console.warn("Transcode failed, fallback to webm:", transcodeError);
+              outputBlob = recordedBlob;
+              outputExt = "webm";
+              alert(`${t("transcodeFailed")}: ${transcodeError.message}`);
+            }
+          }
+
+          const aspectSuffix = requestedAspect.toLowerCase();
+          downloadBlob(outputBlob, `${currentModelId}_spatial_${aspectSuffix}.${outputExt}`);
+
+          updateProgress(100);
+          document.getElementById("loading-text").textContent = t("recordingDone");
+          setTimeout(() => hideLoading(), 200);
+        } catch (e) {
+          if (progressTimer) clearInterval(progressTimer);
+          hideLoading();
+          alert(`${t("recordFailed")}: ${e.message}`);
+        } finally {
+          if (progressTimer) clearInterval(progressTimer);
+          if (drawAnimationId) cancelAnimationFrame(drawAnimationId);
+          if (stream) {
+            stream.getTracks().forEach((track) => track.stop());
+          }
+          spatialState.isRecording = false;
+          refreshSpatialUI();
+        }
+      };
 
       // ╔════════════════════════════════════════════════════════════════════════╗
       // ║                     ⌨️ 键盘控制系统                                      ║
@@ -3436,6 +5784,10 @@
 
       function updateKeyboardMovement() {
         if (!viewer) return;
+        if (isCinematicRunning()) {
+          keyboardAnimationId = null;
+          return;
+        }
 
         const camera = viewer.camera;
         const controls = viewer.cameraControls || viewer.controls;
@@ -3510,6 +5862,7 @@
 
         // WASD + QE 移动控制 (优先处理移动键)
         if (["w", "a", "s", "d", "q", "e"].includes(key) && viewer) {
+          if (isCinematicRunning()) return;
           // 防止输入框中触发
           if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")
             return;
@@ -3523,6 +5876,7 @@
 
         // Shift 加速模式
         if (e.key === "Shift" && viewer) {
+          if (isCinematicRunning()) return;
           keyState.shift = true;
           const c = viewer.cameraControls || viewer.controls;
           if (c) {
@@ -3534,6 +5888,7 @@
         
         // Alt 键精细模式 (所有平台统一使用 Alt/Option)
         if (e.key === "Alt" && viewer) {
+          if (isCinematicRunning()) return;
           keyState.ctrl = true;
           const c = viewer.cameraControls || viewer.controls;
           if (c) {
@@ -3825,6 +6180,7 @@
       };
 
       window.toggleJoystick = function () {
+        if (isCinematicRunning()) return;
         joystick.isEnabled = !joystick.isEnabled;
         joystick.element.classList.toggle("visible", joystick.isEnabled);
         joystick.btn.classList.toggle("active", joystick.isEnabled);
@@ -3937,13 +6293,14 @@
 
       // 切换陀螺仪模式
       window.toggleGyroMode = async function () {
+        if (isCinematicRunning()) return;
         if (!gyroManager.isSupported) {
-          alert("您的设备不支持陀螺仪");
+          alert(t("gyroNotSupported"));
           return;
         }
 
         if (!viewer) {
-          alert("请先选择一个 3D 模型");
+          alert(t("selectModelFirst"));
           return;
         }
 
@@ -4078,6 +6435,8 @@
 
       // 初始运行
       log("Starting application...");
+      refreshLimitButtonUI();
+      refreshSpatialUI();
       refreshGallery();
       startPolling(); // 页面加载时也检查一下是否有未完成的任务
 
