@@ -61,91 +61,165 @@
     <main class="card">
       <h1>Phone Gyro Relay</h1>
       <div class="row">状态: <strong id="status">待启动</strong></div>
-      <div class="row">发送: <strong id="sent">0</strong> 次</div>
+      <div class="row">发送: <strong id="sent">0</strong> 次 · 采样: <strong id="hz">—</strong> Hz</div>
       <div class="row">alpha: <code id="alpha">0.00</code></div>
       <div class="row">beta: <code id="beta">0.00</code></div>
       <div class="row">gamma: <code id="gamma">0.00</code></div>
       <button id="toggle">开始中继</button>
       <div class="hint">在桌面端打开主页面，点 Gyro 即可读取这里上传的数据。</div>
-      <div class="hint">iOS 需要 HTTPS 且先点击按钮授权。</div>
+      <div class="hint">请使用 Android Chrome 打开此页面。</div>
+      <div class="hint" id="wakelock-hint" style="color:#2a7; display:none">屏幕保持常亮中</div>
     </main>
 
     <script>
       const statusEl = document.getElementById("status");
       const sentEl = document.getElementById("sent");
+      const hzEl = document.getElementById("hz");
       const alphaEl = document.getElementById("alpha");
       const betaEl = document.getElementById("beta");
       const gammaEl = document.getElementById("gamma");
       const toggleBtn = document.getElementById("toggle");
 
       let running = false;
-      let lastPushMs = 0;
-      let pushInFlight = false;
       let sentCount = 0;
-      const pushIntervalMs = 12;
+      let wakeLock = null;
       const clientId = `relay-${Math.random().toString(36).slice(2, 10)}`;
+      const wakelockHint = document.getElementById("wakelock-hint");
+
+      // 最新样本暂存：传感器事件随时写入，定时器持续发送
+      let lastKnown = null;
+      let lastSentJson = "";
+      let sendTimer = null;
+      const SEND_INTERVAL_MS = 16; // ~60fps 稳定推送
+      const useSendBeacon = typeof navigator.sendBeacon === "function";
+      const beaconBlob = (json) => new Blob([json], { type: "application/json" });
+
+      // 采样率计数
+      let sensorInstance = null;
+      let sampleCount = 0;
+      let hzTimer = null;
+      let usingSensorAPI = false;
 
       function setStatus(text) {
         statusEl.textContent = text;
       }
 
-      async function pushSample(alpha, beta, gamma) {
-        const now = performance.now();
-        if (now - lastPushMs < pushIntervalMs) return;
-        if (pushInFlight) return;
-        lastPushMs = now;
-        pushInFlight = true;
+      function startHzCounter() {
+        sampleCount = 0;
+        hzTimer = setInterval(() => {
+          hzEl.textContent = String(sampleCount);
+          sampleCount = 0;
+        }, 1000);
+      }
+      function stopHzCounter() {
+        if (hzTimer) { clearInterval(hzTimer); hzTimer = null; }
+        hzEl.textContent = "—";
+      }
 
-        alphaEl.textContent = Number(alpha || 0).toFixed(2);
-        betaEl.textContent = Number(beta || 0).toFixed(2);
-        gammaEl.textContent = Number(gamma || 0).toFixed(2);
+      // 写入最新姿态（两种传感器源共用）
+      function updateSample(alpha, beta, gamma) {
+        if (!running) return;
+        sampleCount++;
+        lastKnown = { alpha, beta, gamma };
+        alphaEl.textContent = alpha.toFixed(2);
+        betaEl.textContent = beta.toFixed(2);
+        gammaEl.textContent = gamma.toFixed(2);
+      }
 
+      // --- Generic Sensor API (高频) ---
+      // 四元数 [x,y,z,w] → 欧拉角 (alpha, beta, gamma)，与 deviceorientation 对齐
+      function quatToEuler(q) {
+        const [x, y, z, w] = q;
+        // beta (x-axis rotation)
+        const sinBeta = 2 * (w * x - y * z);
+        const beta = Math.abs(sinBeta) >= 1
+          ? Math.sign(sinBeta) * 90
+          : Math.asin(sinBeta) * (180 / Math.PI);
+        // gamma (y-axis rotation)
+        const sinGamma = 2 * (w * y + x * z);
+        const cosGamma = 1 - 2 * (x * x + y * y);
+        const gamma = Math.atan2(sinGamma, cosGamma) * (180 / Math.PI);
+        // alpha (z-axis rotation)
+        const sinAlpha = 2 * (w * z + x * y);
+        const cosAlpha = 1 - 2 * (y * y + z * z);
+        let alpha = Math.atan2(sinAlpha, cosAlpha) * (180 / Math.PI);
+        if (alpha < 0) alpha += 360;
+        return { alpha, beta, gamma };
+      }
+
+      function tryStartSensorAPI() {
+        if (typeof AbsoluteOrientationSensor === "undefined") return false;
         try {
-          const res = await fetch("/api/gyro-stream", {
+          const sensor = new AbsoluteOrientationSensor({
+            frequency: 120,
+            referenceFrame: "device",
+          });
+          sensor.addEventListener("reading", () => {
+            if (!running) return;
+            const q = sensor.quaternion; // [x, y, z, w]
+            if (!q) return;
+            const e = quatToEuler(q);
+            updateSample(e.alpha, e.beta, e.gamma);
+          });
+          sensor.addEventListener("error", (e) => {
+            console.warn("Sensor error, falling back:", e.error);
+            sensor.stop();
+            sensorInstance = null;
+            usingSensorAPI = false;
+            // 回退到 deviceorientation
+            window.addEventListener("deviceorientation", onOrientation);
+            setStatus("中继中 (deviceorientation 回退)");
+          });
+          sensor.start();
+          sensorInstance = sensor;
+          usingSensorAPI = true;
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      // --- deviceorientation 回退 ---
+      function onOrientation(event) {
+        updateSample(event.alpha || 0, event.beta || 0, event.gamma || 0);
+      }
+
+      // 定时器：持续推送最后已知姿态，静止时也保持心跳
+      let _heartbeatDue = false;
+      function flushLatestSample() {
+        if (!lastKnown) return;
+        const json = JSON.stringify({
+          alpha: lastKnown.alpha, beta: lastKnown.beta,
+          gamma: lastKnown.gamma, source: clientId,
+        });
+        if (json === lastSentJson) {
+          if (!_heartbeatDue) {
+            _heartbeatDue = true;
+            setTimeout(() => { _heartbeatDue = false; }, 500);
+            return;
+          }
+        }
+        lastSentJson = json;
+        if (useSendBeacon) {
+          navigator.sendBeacon("/api/gyro-stream", beaconBlob(json));
+        } else {
+          fetch("/api/gyro-stream", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             keepalive: true,
-            body: JSON.stringify({ alpha, beta, gamma, source: clientId }),
-          });
-          if (res.ok) {
-            sentCount += 1;
-            sentEl.textContent = String(sentCount);
-            setStatus("中继中");
-          } else {
-            setStatus(`上传失败(${res.status})`);
-          }
-        } catch (_) {
-          setStatus("网络错误");
-        } finally {
-          pushInFlight = false;
+            body: json,
+          }).catch(() => {});
         }
-      }
-
-      function onOrientation(event) {
-        if (!running) return;
-        pushSample(event.alpha || 0, event.beta || 0, event.gamma || 0);
+        sentCount += 1;
+        sentEl.textContent = String(sentCount);
+        setStatus(usingSensorAPI ? "中继中 (高频传感器)" : "中继中");
       }
 
       async function requestPermissionIfNeeded() {
-        if (typeof DeviceOrientationEvent === "undefined") {
-          setStatus("当前设备不支持陀螺仪");
+        if (typeof AbsoluteOrientationSensor === "undefined"
+            && typeof DeviceOrientationEvent === "undefined") {
+          setStatus("当前浏览器不支持陀螺仪，请使用 Android Chrome");
           return false;
-        }
-        if (typeof DeviceOrientationEvent.requestPermission === "function") {
-          if (!window.isSecureContext) {
-            setStatus("iOS 需要 HTTPS");
-            return false;
-          }
-          try {
-            const p = await DeviceOrientationEvent.requestPermission();
-            if (p !== "granted") {
-              setStatus("权限被拒绝");
-              return false;
-            }
-          } catch (_) {
-            setStatus("权限请求失败");
-            return false;
-          }
         }
         return true;
       }
@@ -154,19 +228,57 @@
         const ok = await requestPermissionIfNeeded();
         if (!ok) return;
         running = true;
+        lastKnown = null;
+        lastSentJson = "";
         toggleBtn.textContent = "停止中继";
         toggleBtn.classList.add("stop");
-        window.addEventListener("deviceorientation", onOrientation);
+        startHzCounter();
+
+        // 优先尝试 Generic Sensor API（Chrome Android 支持 120Hz）
+        const sensorOk = tryStartSensorAPI();
+        if (!sensorOk) {
+          window.addEventListener("deviceorientation", onOrientation);
+        }
+
+        sendTimer = setInterval(flushLatestSample, SEND_INTERVAL_MS);
+        acquireWakeLock();
         setStatus("等待传感器数据...");
       }
 
       function stopRelay() {
         running = false;
+        if (sensorInstance) { sensorInstance.stop(); sensorInstance = null; }
+        usingSensorAPI = false;
         window.removeEventListener("deviceorientation", onOrientation);
+        if (sendTimer) { clearInterval(sendTimer); sendTimer = null; }
+        stopHzCounter();
+        releaseWakeLock();
         toggleBtn.textContent = "开始中继";
         toggleBtn.classList.remove("stop");
         setStatus("已停止");
       }
+
+      // --- Wake Lock ---
+      async function acquireWakeLock() {
+        if (!("wakeLock" in navigator)) return;
+        try {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakelockHint.style.display = "";
+          wakeLock.addEventListener("release", () => {
+            wakelockHint.style.display = "none";
+          });
+        } catch (_) { /* 用户拒绝或不支持 */ }
+      }
+
+      function releaseWakeLock() {
+        if (wakeLock) { wakeLock.release(); wakeLock = null; }
+        wakelockHint.style.display = "none";
+      }
+
+      // 页面重新可见时自动重新获取 Wake Lock
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && running && !wakeLock) acquireWakeLock();
+      });
 
       toggleBtn.addEventListener("click", () => {
         if (running) stopRelay();

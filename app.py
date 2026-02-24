@@ -176,11 +176,11 @@ def _nvidia_smi_ok(timeout: float = 3.0) -> bool:
     if not nvidia_smi:
         return False
     try:
-        subprocess.check_output(
+        out = subprocess.check_output(
             [nvidia_smi, '--query-gpu=name', '--format=csv,noheader'],
             text=True, stderr=subprocess.DEVNULL, timeout=timeout,
         )
-        return True
+        return bool(out.strip())
     except Exception:
         return False
 
@@ -193,7 +193,12 @@ def choose_sharp_device():
 
     # 优先用 nvidia-smi 探测，避免 OOM 后 torch.cuda 调用阻塞
     if _nvidia_smi_ok():
-        return 'cuda'
+        try:
+            import torch
+            if torch.cuda.is_available():
+                return 'cuda'
+        except Exception:
+            return 'cuda'  # torch 未安装，让子进程报错
 
     try:
         import torch
@@ -336,7 +341,7 @@ def _get_free_vram_mb():
             pass
 
     # 仅在显式开启时才回退 torch 探测，避免显卡异常时阻塞
-    if os.environ.get('SHARP_VRAM_PROBE_TORCH', '0').strip() == '0':
+    if os.environ.get('SHARP_VRAM_PROBE_TORCH', '0').strip() != '1':
         return None
 
     try:
