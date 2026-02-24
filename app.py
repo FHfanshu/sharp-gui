@@ -15,6 +15,7 @@ import numpy as np
 from io import BytesIO
 from flask import Flask, render_template, request, jsonify, send_from_directory, Response
 from werkzeug.utils import secure_filename
+from werkzeug.exceptions import RequestEntityTooLarge
 from PIL import Image
 from plyfile import PlyData
 
@@ -116,6 +117,14 @@ app.config['THUMBNAIL_FOLDER'] = THUMBNAIL_FOLDER
 # 如确实需要 CPU 回退，可在启动前设置 SHARP_DISABLE_CPU=0。
 DISABLE_CPU_INFERENCE = os.environ.get('SHARP_DISABLE_CPU', '1').strip() != '0'
 VALID_PRECISIONS = {'auto', 'fp32', 'fp16', 'bf16'}
+ACCESS_VIOLATION_CODES = (3221225477, -1073741819)
+OOM_PATTERNS = (
+    'defaultcpuallocator: not enough memory',
+    'out of memory',
+    'bad allocation',
+    'std::bad_alloc',
+    'cuda out of memory',
+)
 
 
 def _parse_int_env(name: str, default: int, min_value: int, max_value: int) -> int:
@@ -132,10 +141,29 @@ def _parse_int_env(name: str, default: int, min_value: int, max_value: int) -> i
 
 DEFAULT_CUDA_INTERNAL_SIZE = _parse_int_env(
     'SHARP_CUDA_INTERNAL_SIZE',
-    default=1536,
+    default=768,
     min_value=512,
     max_value=1536,
 )
+MAX_INFERENCE_LONG_EDGE = _parse_int_env(
+    'SHARP_MAX_INFERENCE_PX',
+    default=2048,
+    min_value=512,
+    max_value=4096,
+)
+MAX_PROCESS_RSS_MB = _parse_int_env(
+    'SHARP_MAX_PROCESS_MB',
+    default=6144,
+    min_value=1024,
+    max_value=32768,
+)
+MAX_UPLOAD_MB = _parse_int_env(
+    'SHARP_MAX_UPLOAD_MB',
+    default=64,
+    min_value=8,
+    max_value=512,
+)
+app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD_MB * 1024 * 1024
 DEFAULT_CUDA_PRECISION = os.environ.get('SHARP_CUDA_PRECISION', 'fp16').strip().lower()
 if DEFAULT_CUDA_PRECISION not in VALID_PRECISIONS:
     print(f"⚠️ Invalid SHARP_CUDA_PRECISION={DEFAULT_CUDA_PRECISION}, fallback to fp16")
@@ -175,17 +203,19 @@ def choose_sharp_precision(device: str) -> str:
     return 'fp32'
 
 
-def make_friendly_error(raw_error: str) -> str:
+def make_friendly_error(raw_error: str, return_code=None) -> str:
     """将常见报错转成更容易理解的提示。"""
     text = (raw_error or '').lower()
 
-    oom_patterns = (
-        'defaultcpuallocator: not enough memory',
-        'out of memory',
-        'bad allocation',
-        'std::bad_alloc',
-    )
-    if any(p in text for p in oom_patterns):
+    if return_code in ACCESS_VIOLATION_CODES:
+        return (
+            'Sharp crashed with Windows access violation (0xC0000005). '
+            'This is usually GPU memory/driver instability. '
+            'Try closing GPU-heavy apps, updating GPU driver, and reduce '
+            'SHARP_CUDA_INTERNAL_SIZE to 1024 (or 768) before starting the server.'
+        )
+
+    if any(p in text for p in OOM_PATTERNS):
         return (
             'Out of memory during inference. '
             'Try enabling CUDA (install GPU PyTorch), close memory-heavy apps, '
@@ -199,6 +229,101 @@ def make_friendly_error(raw_error: str) -> str:
         )
 
     return raw_error if raw_error else 'Unknown error'
+
+
+def is_probable_memory_failure(raw_error: str, return_code=None) -> bool:
+    """判断是否可能由显存/内存不足导致，可用于自动降级重试。"""
+    text = (raw_error or '').lower()
+    if return_code in ACCESS_VIOLATION_CODES:
+        return True
+    return any(pattern in text for pattern in OOM_PATTERNS)
+
+
+def _monitor_process_memory(pid, max_rss_mb, stop_event):
+    """后台监控子进程内存，超限则杀掉，防止拖垮系统。
+
+    使用 psutil（如果可用）或 Windows tasklist 回退。
+    """
+    try:
+        import psutil
+        proc = psutil.Process(pid)
+        while not stop_event.is_set():
+            try:
+                mem_mb = proc.memory_info().rss / (1024 * 1024)
+                if mem_mb > max_rss_mb:
+                    print(f"🛑 子进程 PID={pid} 内存 {mem_mb:.0f}MB 超过限制 {max_rss_mb}MB，强制终止")
+                    proc.kill()
+                    return
+            except psutil.NoSuchProcess:
+                return
+            stop_event.wait(2)
+        return
+    except ImportError:
+        pass
+
+    # psutil 不可用，Windows 下用 tasklist 回退
+    if sys.platform == 'win32':
+        while not stop_event.is_set():
+            try:
+                out = subprocess.check_output(
+                    ['tasklist', '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'],
+                    text=True, stderr=subprocess.DEVNULL, timeout=5,
+                )
+                # 格式: "python.exe","1234","Console","1","123,456 K"
+                for line in out.strip().splitlines():
+                    parts = line.split('"')
+                    if len(parts) >= 10:
+                        mem_str = parts[9].replace(',', '').replace(' K', '').strip()
+                        try:
+                            mem_mb = int(mem_str) / 1024
+                            if mem_mb > max_rss_mb:
+                                print(f"🛑 子进程 PID={pid} 内存 {mem_mb:.0f}MB 超过限制 {max_rss_mb}MB，强制终止")
+                                subprocess.run(['taskkill', '/F', '/PID', str(pid)],
+                                               capture_output=True, timeout=5)
+                                return
+                        except ValueError:
+                            pass
+            except Exception:
+                pass
+            stop_event.wait(3)
+
+
+def _get_free_vram_mb():
+    """检测当前可用 CUDA 显存 (MB)，不可用则返回 None。"""
+    try:
+        import torch
+        if torch.cuda.is_available():
+            free, _total = torch.cuda.mem_get_info()
+            return free / (1024 * 1024)
+    except Exception:
+        pass
+    return None
+
+
+def _auto_tune_internal_size(device, current_size):
+    """根据可用显存主动调整 INTERNAL_SIZE，避免 OOM。
+
+    返回 (adjusted_size, reason_or_None)。
+    """
+    if device != 'cuda':
+        return current_size, None
+
+    free_mb = _get_free_vram_mb()
+    if free_mb is None:
+        return current_size, None
+
+    # 经验阈值：INTERNAL_SIZE 768 大约需要 ~2.5GB 显存
+    # 每降 256 约省 ~800MB
+    if free_mb < 1500 and current_size > 512:
+        new_size = 512
+        reason = f"可用显存仅 {free_mb:.0f}MB，主动降至 INTERNAL_SIZE={new_size}"
+        return new_size, reason
+    if free_mb < 2500 and current_size > 768:
+        new_size = 768
+        reason = f"可用显存 {free_mb:.0f}MB 偏低，降至 INTERNAL_SIZE={new_size}"
+        return new_size, reason
+
+    return current_size, None
 
 
 def generate_thumbnail(input_path, filename):
@@ -222,51 +347,85 @@ def generate_thumbnail(input_path, filename):
         return None
 
 
+def clamp_image_for_inference(input_path, max_long_edge=None):
+    """推理前检查图片尺寸，过大则缩放，防止显存爆炸。
+
+    返回实际用于推理的路径（可能是原路径，也可能是缩放后的临时路径）。
+    """
+    if max_long_edge is None:
+        max_long_edge = MAX_INFERENCE_LONG_EDGE
+    try:
+        with Image.open(input_path) as img:
+            long_edge = max(img.width, img.height)
+            if long_edge <= max_long_edge:
+                return input_path, False
+            ratio = max_long_edge / long_edge
+            new_w = int(img.width * ratio)
+            new_h = int(img.height * ratio)
+            if img.mode in ('RGBA', 'P'):
+                img = img.convert('RGB')
+            resized = img.resize((new_w, new_h), Image.LANCZOS)
+            # 保存到临时目录，保持原文件名（sharp 用文件名作为输出基名）
+            tmp_dir = tempfile.mkdtemp(prefix='sharp-clamp-')
+            original_name = os.path.basename(input_path)
+            clamped_path = os.path.join(tmp_dir, original_name)
+            resized.save(clamped_path, quality=95)
+            print(f"📐 图片过大 ({img.width}x{img.height})，已缩放至 {new_w}x{new_h}")
+            return clamped_path, True
+    except Exception as e:
+        print(f"⚠️ clamp_image_for_inference failed: {e}")
+        return input_path, False
+
+
 def ply_to_splat(ply_path):
-    """将 PLY 文件转换为更紧凑的 .splat 格式
-    
+    """将 PLY 文件转换为更紧凑的 .splat 格式 (向量化版本)
+
     PLY 格式: 每点 56 bytes (14 × float32)
     Splat 格式: 每点 32 bytes (position: 12, scales: 12, color: 4, rot: 4)
     压缩比: ~43% 节省
     """
     plydata = PlyData.read(ply_path)
     vert = plydata["vertex"]
-    
+    n = len(vert)
+
     # 按重要性排序 (大且不透明的点优先)
     sorted_indices = np.argsort(
         -np.exp(vert["scale_0"] + vert["scale_1"] + vert["scale_2"])
         / (1 + np.exp(-vert["opacity"]))
     )
-    
-    buffer = BytesIO()
+
     SH_C0 = 0.28209479177387814  # 球谐函数 0 阶系数
-    
-    for idx in sorted_indices:
-        v = vert[idx]
-        
-        # Position: 3 × float32 = 12 bytes
-        position = np.array([v["x"], v["y"], v["z"]], dtype=np.float32)
-        buffer.write(position.tobytes())
-        
-        # Scales: 3 × float32 = 12 bytes (已经是 exp 形式)
-        scales = np.exp(np.array([v["scale_0"], v["scale_1"], v["scale_2"]], dtype=np.float32))
-        buffer.write(scales.tobytes())
-        
-        # Color + Opacity: 4 × uint8 = 4 bytes
-        color = np.array([
-            0.5 + SH_C0 * v["f_dc_0"],
-            0.5 + SH_C0 * v["f_dc_1"],
-            0.5 + SH_C0 * v["f_dc_2"],
-            1 / (1 + np.exp(-v["opacity"])),
-        ])
-        buffer.write((color * 255).clip(0, 255).astype(np.uint8).tobytes())
-        
-        # Rotation quaternion: 4 × uint8 = 4 bytes (normalized)
-        rot = np.array([v["rot_0"], v["rot_1"], v["rot_2"], v["rot_3"]], dtype=np.float32)
-        rot_normalized = (rot / np.linalg.norm(rot)) * 128 + 128
-        buffer.write(rot_normalized.clip(0, 255).astype(np.uint8).tobytes())
-    
-    return buffer.getvalue()
+    buf = np.empty((n, 32), dtype=np.uint8)
+
+    # Position: 3 × float32 = 12 bytes
+    pos = np.column_stack([vert["x"], vert["y"], vert["z"]]).astype(np.float32)
+    buf[:, 0:12] = pos[sorted_indices].view(np.uint8).reshape(n, 12)
+
+    # Scales: 3 × float32 = 12 bytes
+    scales = np.exp(
+        np.column_stack([vert["scale_0"], vert["scale_1"], vert["scale_2"]]).astype(np.float32)
+    )
+    buf[:, 12:24] = scales[sorted_indices].view(np.uint8).reshape(n, 12)
+
+    # Color + Opacity: 4 × uint8 = 4 bytes
+    color = np.column_stack([
+        0.5 + SH_C0 * vert["f_dc_0"],
+        0.5 + SH_C0 * vert["f_dc_1"],
+        0.5 + SH_C0 * vert["f_dc_2"],
+        1.0 / (1.0 + np.exp(-vert["opacity"].astype(np.float64))),
+    ])
+    buf[:, 24:28] = (color[sorted_indices] * 255).clip(0, 255).astype(np.uint8)
+
+    # Rotation quaternion: 4 × uint8 = 4 bytes (normalized)
+    rot = np.column_stack([
+        vert["rot_0"], vert["rot_1"], vert["rot_2"], vert["rot_3"]
+    ]).astype(np.float32)
+    norms = np.linalg.norm(rot, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0  # 避免除零
+    rot_normalized = (rot / norms) * 128 + 128
+    buf[:, 28:32] = rot_normalized[sorted_indices].clip(0, 255).astype(np.uint8)
+
+    return buf.tobytes()
 
 # --- 后台任务队列系统 (线程安全版) ---
 task_queue = queue.Queue()
@@ -336,9 +495,12 @@ def worker():
             task_queue.task_done()
             continue
 
+        # 推理前检查图片尺寸，过大则缩放
+        inference_path, was_clamped = clamp_image_for_inference(input_path)
+
         cmd = [
             "sharp", "predict",
-            "-i", input_path,
+            "-i", inference_path,
             "-o", output_folder,
             "--device", device,
             "--precision", precision,
@@ -359,42 +521,62 @@ def worker():
         if not DISABLE_CPU_INFERENCE and device == 'cpu' and not process_env.get('SHARP_INTERNAL_SIZE'):
             process_env['SHARP_INTERNAL_SIZE'] = '768'
             print("⚙️ CPU mode detected, set SHARP_INTERNAL_SIZE=768 to reduce memory usage")
+
+        # 根据可用显存主动降级
+        current_size = int(process_env.get('SHARP_INTERNAL_SIZE', DEFAULT_CUDA_INTERNAL_SIZE))
+        tuned_size, tune_reason = _auto_tune_internal_size(device, current_size)
+        if tune_reason:
+            process_env['SHARP_INTERNAL_SIZE'] = str(tuned_size)
+            print(f"⚠️ {tune_reason}")
+
         print(f"🧠 Inference device: {device}, precision: {precision}")
         
-        process = None
-        try:
-            # 使用 Popen 异步执行，实时读取输出解析进度
+        def parse_internal_size(active_env):
+            raw = (active_env.get('SHARP_INTERNAL_SIZE') or '').strip()
+            if not raw:
+                return DEFAULT_CUDA_INTERNAL_SIZE
+            try:
+                return int(raw)
+            except ValueError:
+                return DEFAULT_CUDA_INTERNAL_SIZE
+
+        def run_sharp_once(active_env):
             process = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
-                env=process_env,
+                env=active_env,
                 creationflags=(subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == 'win32' else 0),
             )
-            
-            # 存储进程引用，用于取消
+
+            # 启动内存监控线程
+            mem_stop = threading.Event()
+            mem_thread = threading.Thread(
+                target=_monitor_process_memory,
+                args=(process.pid, MAX_PROCESS_RSS_MB, mem_stop),
+                daemon=True,
+            )
+            mem_thread.start()
+
             with task_lock:
                 running_processes[task_id] = process
-            
-            # 实时读取输出并解析进度
+
             output_lines = []
             cancelled = False
             for line in iter(process.stdout.readline, ''):
                 if not line:
                     break
-                
-                # 检查是否被取消
+
                 with task_lock:
                     if task_status.get(task_id, {}).get('status') == 'cancelled':
                         cancelled = True
                         break
-                
+
                 output_lines.append(line)
                 line_lower = line.lower()
-                
-                # 解析进度阶段
+
                 with task_lock:
                     if 'downloading' in line_lower or 'download' in line_lower:
                         task_status[task_id]['progress'] = 5
@@ -417,21 +599,90 @@ def worker():
                     elif 'saving' in line_lower:
                         task_status[task_id]['progress'] = 95
                         task_status[task_id]['stage'] = 'saving'
-            
-            # 如果被取消，终止进程
+
             if cancelled:
+                mem_stop.set()
                 process.terminate()
                 try:
                     process.wait(timeout=5)
-                except:
+                except Exception:
                     process.kill()
+                return None, output_lines, True
+
+            mem_stop.set()
+            process.stdout.close()
+            return process.wait(), output_lines, False
+
+        try:
+            return_code, output_lines, cancelled = run_sharp_once(process_env)
+            if cancelled:
                 print(f"🛑 Task {task_id} cancelled by user.")
                 task_queue.task_done()
                 continue
-            
-            process.stdout.close()
-            return_code = process.wait()
-            
+
+            stderr_output = ''.join(output_lines)
+            retry_attempt = 0
+            cancelled_during_retry = False
+            downscale_applied = False
+            while return_code != 0 and is_probable_memory_failure(stderr_output, return_code):
+                current_size = parse_internal_size(process_env)
+                retry_size = max(512, current_size - 256)
+
+                if retry_size < current_size:
+                    # 阶段1: 降 INTERNAL_SIZE
+                    retry_attempt += 1
+                    print(
+                        f"⚠️ CUDA memory instability detected (attempt {retry_attempt}), "
+                        f"retrying with SHARP_INTERNAL_SIZE={retry_size}"
+                    )
+                    process_env['SHARP_INTERNAL_SIZE'] = str(retry_size)
+                elif not downscale_applied:
+                    # 阶段2: INTERNAL_SIZE 已到底，缩小图片再试
+                    retry_attempt += 1
+                    smaller_edge = int(MAX_INFERENCE_LONG_EDGE * 0.6)
+                    print(
+                        f"⚠️ INTERNAL_SIZE 已最低，尝试缩小图片至 {smaller_edge}px (attempt {retry_attempt})"
+                    )
+                    new_path, did_clamp = clamp_image_for_inference(
+                        input_path, max_long_edge=smaller_edge
+                    )
+                    if did_clamp:
+                        # 清理之前的 clamped 临时目录
+                        if was_clamped and inference_path != input_path:
+                            try:
+                                shutil.rmtree(os.path.dirname(inference_path), ignore_errors=True)
+                            except Exception:
+                                pass
+                        inference_path = new_path
+                        was_clamped = True
+                        cmd[cmd.index('-i') + 1] = inference_path
+                        downscale_applied = True
+                        # 重置 INTERNAL_SIZE 回默认值再试
+                        process_env['SHARP_INTERNAL_SIZE'] = str(DEFAULT_CUDA_INTERNAL_SIZE)
+                    else:
+                        break  # 缩放失败，放弃
+                else:
+                    break  # 所有降级手段用尽
+
+                with task_lock:
+                    if task_status.get(task_id, {}).get('status') != 'cancelled':
+                        task_status[task_id]['stage'] = 'retrying'
+                        task_status[task_id]['progress'] = max(
+                            task_status[task_id].get('progress', 0), 12
+                        )
+
+                return_code, retry_lines, cancelled = run_sharp_once(process_env)
+                if cancelled:
+                    cancelled_during_retry = True
+                    break
+                output_lines.extend(retry_lines)
+                stderr_output = ''.join(output_lines)
+
+            if cancelled_during_retry:
+                print(f"🛑 Task {task_id} cancelled by user.")
+                task_queue.task_done()
+                continue
+
             if return_code == 0:
                 # 检查输出文件是否存在
                 name_without_ext = os.path.splitext(filename)[0]
@@ -448,8 +699,7 @@ def worker():
                         task_status[task_id]['error'] = 'Output file not found after execution.'
                         print(f"❌ Task {task_id} failed: Output missing.")
             else:
-                stderr_output = ''.join(output_lines)
-                friendly_error = make_friendly_error(stderr_output)
+                friendly_error = make_friendly_error(stderr_output, return_code)
                 with task_lock:
                     # 检查是否是因为取消而失败
                     if task_status.get(task_id, {}).get('status') != 'cancelled':
@@ -470,6 +720,13 @@ def worker():
                     task_status[task_id]['error'] = str(e)
             print(f"❌ Task {task_id} exception: {e}")
         finally:
+            # 清理缩放临时文件及其临时目录
+            if was_clamped and inference_path != input_path:
+                try:
+                    tmp_dir = os.path.dirname(inference_path)
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                except Exception:
+                    pass
             # 清理进程引用
             with task_lock:
                 running_processes.pop(task_id, None)
@@ -491,6 +748,13 @@ def after_request(response):
     response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
     return response
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def handle_request_entity_too_large(_error):
+    return jsonify({
+        'error': f'Upload too large. Max request size is {MAX_UPLOAD_MB} MB.'
+    }), 413
 
 
 @app.route('/')
@@ -600,6 +864,8 @@ def generate():
     for file in files:
         if file:
             filename = secure_filename(file.filename)
+            if not filename:
+                continue
             input_path = os.path.join(app.config['INPUT_FOLDER'], filename)
             file.save(input_path)
             
@@ -622,6 +888,9 @@ def generate():
             task_queue.put(task_id)
             created_tasks.append(task_info)
             print(f"📥 Task added: {filename} (ID: {task_id})")
+
+    if not created_tasks:
+        return jsonify({'error': 'No valid files found'}), 400
 
     return jsonify({
         'success': True,
@@ -997,15 +1266,17 @@ def transcode_record():
             video_file.save(input_path)
 
             if target_format == 'mp4':
-                vbv = mp4_bitrate_k * 2
                 cmd = [
                     'ffmpeg', '-y',
                     '-i', input_path,
                     '-an',
+                    '-r', str(record_fps),
                     '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos',
                     '-c:v', 'libx265',
                     '-preset', preset['mp4_preset'],
-                    '-x265-params', f'bitrate={mp4_bitrate_k}:vbv-maxrate={mp4_bitrate_k}:vbv-bufsize={vbv}:strict-cbr=1',
+                    '-b:v', f'{mp4_bitrate_k}k',
+                    '-maxrate', f'{mp4_bitrate_k}k',
+                    '-bufsize', f'{mp4_bitrate_k * 2}k',
                     '-pix_fmt', 'yuv420p',
                     '-tag:v', 'hvc1',
                     '-movflags', '+faststart',

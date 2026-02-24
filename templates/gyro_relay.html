@@ -80,6 +80,7 @@
 
       let running = false;
       let lastPushMs = 0;
+      let pushInFlight = false;
       let sentCount = 0;
       const pushIntervalMs = 12;
       const clientId = `relay-${Math.random().toString(36).slice(2, 10)}`;
@@ -91,7 +92,9 @@
       async function pushSample(alpha, beta, gamma) {
         const now = performance.now();
         if (now - lastPushMs < pushIntervalMs) return;
+        if (pushInFlight) return;
         lastPushMs = now;
+        pushInFlight = true;
 
         alphaEl.textContent = Number(alpha || 0).toFixed(2);
         betaEl.textContent = Number(beta || 0).toFixed(2);
@@ -113,6 +116,8 @@
           }
         } catch (_) {
           setStatus("网络错误");
+        } finally {
+          pushInFlight = false;
         }
       }
 

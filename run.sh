@@ -109,6 +109,10 @@ echo ""
 # 传递 LAN IP 给 Flask
 export SHARP_LAN_IP="${LOCAL_IP}"
 
+# Memory-safe default for CUDA inference
+export SHARP_CUDA_INTERNAL_SIZE="${SHARP_CUDA_INTERNAL_SIZE:-768}"
+echo "⚙️ SHARP_CUDA_INTERNAL_SIZE=${SHARP_CUDA_INTERNAL_SIZE}"
+
 # 设置前端模式
 if [ "$USE_LEGACY" == "true" ]; then
     echo "📦 Legacy 模式 (单文件版本)"

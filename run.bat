@@ -115,6 +115,10 @@ echo.
 REM Pass LAN IP to Flask
 set SHARP_LAN_IP=%LOCAL_IP%
 
+REM Memory-safe default for CUDA inference
+if not defined SHARP_CUDA_INTERNAL_SIZE set SHARP_CUDA_INTERNAL_SIZE=768
+echo [CUDA] SHARP_CUDA_INTERNAL_SIZE=%SHARP_CUDA_INTERNAL_SIZE%
+
 REM Set frontend mode
 if "%USE_LEGACY%"=="true" (
     echo [Legacy 模式] 单文件版本
