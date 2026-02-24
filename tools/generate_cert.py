@@ -11,10 +11,32 @@ import platform
 import tempfile
 import re
 import argparse
+import socket
 
-CERT_DIR = os.path.dirname(os.path.abspath(__file__))
-CERT_FILE = os.path.join(CERT_DIR, 'cert.pem')
-KEY_FILE = os.path.join(CERT_DIR, 'key.pem')
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(TOOLS_DIR)
+CERT_FILE = os.path.join(BASE_DIR, 'cert.pem')
+KEY_FILE = os.path.join(BASE_DIR, 'key.pem')
+
+
+def get_san_entries():
+    """构建 SAN 列表，包含 localhost 与当前机器常见局域网 IP。"""
+    entries = ['DNS:localhost', 'IP:127.0.0.1', 'IP:0.0.0.0']
+
+    try:
+        hostname = socket.gethostname()
+        for family, _, _, _, sockaddr in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            if family != socket.AF_INET:
+                continue
+            ip = str(sockaddr[0])
+            if not ip or ip.startswith('127.'):
+                continue
+            if ip not in [e[3:] for e in entries if e.startswith('IP:')]:
+                entries.append(f'IP:{ip}')
+    except Exception:
+        pass
+
+    return entries
 
 
 def get_openssl_path():
@@ -70,7 +92,10 @@ def get_openssl_version(openssl_path):
 def version_tuple(version_str):
     """将版本字符串转换为可比较的元组"""
     try:
-        return tuple(map(int, version_str.split('.')))
+        parts = [int(x) for x in version_str.split('.')[:3]]
+        while len(parts) < 3:
+            parts.append(0)
+        return (parts[0], parts[1], parts[2])
     except:
         return (0, 0, 0)
 
@@ -79,11 +104,21 @@ def supports_addext(version):
     """检查 OpenSSL 版本是否支持 -addext 选项 (需要 1.1.1+)"""
     if version is None:
         return False
-    return version_tuple(version) >= (1, 1, 1)
+    major, minor, patch = version_tuple(version)
+    if major > 1:
+        return True
+    if major < 1:
+        return False
+    if minor > 1:
+        return True
+    if minor < 1:
+        return False
+    return patch >= 1
 
 
 def generate_with_addext(openssl_path):
     """使用 -addext 选项生成证书 (OpenSSL 1.1.1+)"""
+    san = ','.join(get_san_entries())
     cmd = [
         openssl_path, 'req', '-x509', '-newkey', 'rsa:4096',
         '-keyout', KEY_FILE,
@@ -91,15 +126,16 @@ def generate_with_addext(openssl_path):
         '-days', '365',
         '-nodes',
         '-subj', '/CN=Sharp3D-Local/O=Sharp3D/C=CN',
-        '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:0.0.0.0'
+        '-addext', f'subjectAltName={san}'
     ]
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
 def generate_with_extfile(openssl_path):
     """使用 -extfile 选项生成证书 (兼容旧版 OpenSSL)"""
+    san = ','.join(get_san_entries())
     # 创建临时扩展配置文件
-    ext_content = """
+    ext_content = f"""
 [req]
 distinguished_name = req_distinguished_name
 x509_extensions = v3_req
@@ -111,7 +147,7 @@ O = Sharp3D
 C = CN
 
 [v3_req]
-subjectAltName = DNS:localhost,IP:127.0.0.1,IP:0.0.0.0
+subjectAltName = {san}
 """
     
     # 使用临时文件
@@ -141,7 +177,7 @@ subjectAltName = DNS:localhost,IP:127.0.0.1,IP:0.0.0.0
 def print_install_instructions():
     """根据平台打印 OpenSSL 安装指南"""
     system = platform.system()
-    print("❌ 未找到 OpenSSL，请先安装：")
+    print("[ERROR] 未找到 OpenSSL，请先安装：")
     print("")
     
     if system == 'Darwin':
@@ -173,7 +209,7 @@ def generate_certificate(quiet=False):
     # 检查证书是否已存在
     if os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE):
         if not quiet:
-            print("✅ 证书已存在，跳过生成")
+            print("[OK] 证书已存在，跳过生成")
             print(f"   证书: {CERT_FILE}")
             print(f"   密钥: {KEY_FILE}")
         return True
@@ -188,7 +224,7 @@ def generate_certificate(quiet=False):
     version, version_str = get_openssl_version(openssl_path)
     
     if not quiet:
-        print(f"🔐 正在生成自签名 SSL 证书...")
+        print(f"[INFO] 正在生成自签名 SSL 证书...")
         print(f"   使用: {version_str or openssl_path}")
     
     # 根据版本选择生成方式
@@ -202,18 +238,18 @@ def generate_certificate(quiet=False):
         
         if result.returncode == 0:
             if not quiet:
-                print("✅ 证书生成成功!")
+                print("[OK] 证书生成成功!")
                 print(f"   证书: {CERT_FILE}")
                 print(f"   密钥: {KEY_FILE}")
                 print("")
-                print("📱 首次在设备上访问时会显示安全警告，选择「继续访问」即可")
+                print("首次在设备上访问时会显示安全警告，选择继续访问即可")
             return True
         else:
-            print(f"❌ 生成失败: {result.stderr}")
+            print(f"[ERROR] 生成失败: {result.stderr}")
             return False
             
     except Exception as e:
-        print(f"❌ 生成证书时出错: {e}")
+        print(f"[ERROR] 生成证书时出错: {e}")
         return False
 
 
@@ -229,7 +265,7 @@ def check_dependencies(quiet=False):
     version, version_str = get_openssl_version(openssl_path)
     
     if not quiet:
-        print(f"✅ OpenSSL 已安装: {version_str}")
+        print(f"[OK] OpenSSL 已安装: {version_str}")
         print(f"   路径: {openssl_path}")
         if supports_addext(version):
             print(f"   支持 -addext 选项")

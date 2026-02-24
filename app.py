@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import base64
 import gzip
+import ipaddress
 import numpy as np
 from io import BytesIO
 from flask import Flask, render_template, request, jsonify, send_from_directory, Response
@@ -17,10 +18,29 @@ from werkzeug.utils import secure_filename
 from PIL import Image
 from plyfile import PlyData
 
+try:
+    stdout_reconfigure = getattr(sys.stdout, 'reconfigure', None)
+    stderr_reconfigure = getattr(sys.stderr, 'reconfigure', None)
+    if callable(stdout_reconfigure):
+        stdout_reconfigure(encoding='utf-8', errors='replace')
+    if callable(stderr_reconfigure):
+        stderr_reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
 # --- 配置 ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, 'config.json')
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'))
+
+GYRO_STATE_LOCK = threading.Lock()
+GYRO_STATE = {
+    'alpha': 0.0,
+    'beta': 0.0,
+    'gamma': 0.0,
+    'timestamp_ms': 0,
+    'source': '',
+}
 
 # 模型文件路径 (可选本地缓存)
 MODEL_DIR = os.path.join(BASE_DIR, 'models')
@@ -58,11 +78,21 @@ def save_config(config):
 
 
 def is_local_request():
-    """检测是否为本机访问"""
-    remote_addr = request.remote_addr
-    # 本机 IP 列表
-    local_ips = ['127.0.0.1', 'localhost', '::1', '::ffff:127.0.0.1']
-    return remote_addr in local_ips
+    """检测是否为本机或受信任局域网访问。"""
+    remote_addr = (request.remote_addr or '').strip()
+    if not remote_addr:
+        return False
+
+    allow_lan_control = os.environ.get('SHARP_ALLOW_LAN_CONTROL', '1').strip() != '0'
+    try:
+        ip = ipaddress.ip_address(remote_addr.split('%')[0])
+        if ip.is_loopback:
+            return True
+        if allow_lan_control and (ip.is_private or ip.is_link_local):
+            return True
+        return False
+    except ValueError:
+        return remote_addr == 'localhost'
 
 
 # 加载配置
@@ -468,6 +498,54 @@ def index():
     return render_template('index.html')
 
 
+@app.route('/gyro-relay')
+def gyro_relay():
+    return render_template('gyro_relay.html')
+
+
+@app.route('/api/gyro-stream', methods=['GET', 'POST'])
+def gyro_stream():
+    """移动端上传陀螺仪数据，桌面端拉取最新数据。"""
+    if not is_local_request():
+        return jsonify({'error': 'Only available from trusted local network'}), 403
+
+    if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
+        try:
+            alpha = float(data.get('alpha', 0.0))
+            beta = float(data.get('beta', 0.0))
+            gamma = float(data.get('gamma', 0.0))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Invalid gyro payload'}), 400
+
+        source = secure_filename(str(data.get('source', '')).strip())
+        timestamp_ms = int(time.time() * 1000)
+
+        with GYRO_STATE_LOCK:
+            GYRO_STATE['alpha'] = alpha
+            GYRO_STATE['beta'] = beta
+            GYRO_STATE['gamma'] = gamma
+            GYRO_STATE['timestamp_ms'] = timestamp_ms
+            GYRO_STATE['source'] = source
+
+        return jsonify({'success': True, 'timestamp_ms': timestamp_ms})
+
+    with GYRO_STATE_LOCK:
+        payload = {
+            'alpha': GYRO_STATE['alpha'],
+            'beta': GYRO_STATE['beta'],
+            'gamma': GYRO_STATE['gamma'],
+            'timestamp_ms': GYRO_STATE['timestamp_ms'],
+            'source': GYRO_STATE['source'],
+        }
+
+    max_age_ms = _parse_int_env('SHARP_GYRO_MAX_AGE_MS', default=1600, min_value=300, max_value=10000)
+    age_ms = max(0, int(time.time() * 1000) - int(payload['timestamp_ms'] or 0))
+    payload['is_fresh'] = bool(payload['timestamp_ms']) and age_ms <= max_age_ms
+    payload['age_ms'] = age_ms
+    return jsonify(payload)
+
+
 @app.route('/api/gallery')
 def get_gallery():
     """获取图库列表"""
@@ -637,7 +715,7 @@ def serve_files(filename):
 
 @app.route('/api/settings', methods=['GET', 'POST'])
 def settings():
-    """设置接口 - 仅本机可访问"""
+    """设置接口 - 仅本机/受信任局域网可访问"""
     is_local = is_local_request()
     
     if request.method == 'GET':
@@ -652,7 +730,7 @@ def settings():
     
     elif request.method == 'POST':
         if not is_local:
-            return jsonify({'error': 'Settings can only be modified from localhost'}), 403
+            return jsonify({'error': 'Settings can only be modified from trusted local network'}), 403
         
         data = request.get_json()
         new_config = load_config()
@@ -673,9 +751,9 @@ def settings():
 
 @app.route('/api/restart', methods=['POST'])
 def restart_server():
-    """重启服务器 - 仅本机可访问"""
+    """重启服务器 - 仅本机/受信任局域网可访问"""
     if not is_local_request():
-        return jsonify({'error': 'Restart can only be triggered from localhost'}), 403
+        return jsonify({'error': 'Restart can only be triggered from trusted local network'}), 403
     
     def do_restart():
         time.sleep(1)  # 等待响应发送完成
@@ -693,7 +771,7 @@ def restart_server():
 
 @app.route('/api/browse-folder', methods=['POST'])
 def browse_folder():
-    """调用系统原生文件夹选择对话框 (仅本机可用)
+    """调用系统原生文件夹选择对话框 (仅本机/受信任局域网可用)
     
     使用系统原生工具：
     - Linux: zenity (GTK) 或 kdialog (KDE)
@@ -701,7 +779,7 @@ def browse_folder():
     - Windows: PowerShell
     """
     if not is_local_request():
-        return jsonify({'error': 'Only available from localhost'}), 403
+        return jsonify({'error': 'Only available from trusted local network'}), 403
     
     import subprocess
     import platform
@@ -858,6 +936,16 @@ def export_model(model_id):
 @app.route('/api/transcode-record', methods=['POST'])
 def transcode_record():
     """将前端录制的 WebM 转码为 MP4(H.265) / Animated WebP。"""
+    def parse_int_form(name, default, minimum, maximum):
+        raw = (request.form.get(name) or '').strip()
+        if not raw:
+            return default
+        try:
+            value = int(raw)
+        except ValueError:
+            return default
+        return max(minimum, min(maximum, value))
+
     if 'video' not in request.files:
         return jsonify({'error': 'Missing video file'}), 400
 
@@ -873,6 +961,34 @@ def transcode_record():
         return jsonify({'error': 'Empty video upload'}), 400
 
     base_name = secure_filename((request.form.get('base_name') or 'spatial').strip()) or 'spatial'
+    transcode_profile = (request.form.get('transcode_profile') or 'balanced').strip().lower()
+    if transcode_profile not in ('speed', 'balanced', 'quality'):
+        transcode_profile = 'balanced'
+
+    mp4_bitrate_k = parse_int_form('mp4_bitrate_k', default=12000, minimum=2000, maximum=50000)
+    record_fps = parse_int_form('record_fps', default=120, minimum=24, maximum=120)
+
+    profile_presets = {
+        'speed': {
+            'mp4_preset': 'fast',
+            'webp_quality': 60,
+            'webp_compression': 4,
+            'webp_fps': 12,
+        },
+        'balanced': {
+            'mp4_preset': 'medium',
+            'webp_quality': 70,
+            'webp_compression': 5,
+            'webp_fps': 15,
+        },
+        'quality': {
+            'mp4_preset': 'slow',
+            'webp_quality': 82,
+            'webp_compression': 6,
+            'webp_fps': 24,
+        },
+    }
+    preset = profile_presets[transcode_profile]
 
     try:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -881,28 +997,30 @@ def transcode_record():
             video_file.save(input_path)
 
             if target_format == 'mp4':
+                vbv = mp4_bitrate_k * 2
                 cmd = [
                     'ffmpeg', '-y',
                     '-i', input_path,
                     '-an',
                     '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos',
                     '-c:v', 'libx265',
-                    '-preset', 'medium',
-                    '-x265-params', 'bitrate=12000:vbv-maxrate=12000:vbv-bufsize=24000:strict-cbr=1',
+                    '-preset', preset['mp4_preset'],
+                    '-x265-params', f'bitrate={mp4_bitrate_k}:vbv-maxrate={mp4_bitrate_k}:vbv-bufsize={vbv}:strict-cbr=1',
                     '-pix_fmt', 'yuv420p',
                     '-tag:v', 'hvc1',
                     '-movflags', '+faststart',
                     output_path,
                 ]
             else:
+                webp_fps = min(preset['webp_fps'], record_fps)
                 cmd = [
                     'ffmpeg', '-y',
                     '-i', input_path,
                     '-an',
-                    '-vf', 'fps=15,scale=iw:-1:flags=lanczos:force_original_aspect_ratio=decrease',
+                    '-vf', f'fps={webp_fps},scale=iw:-1:flags=lanczos:force_original_aspect_ratio=decrease',
                     '-c:v', 'libwebp',
-                    '-q:v', '70',
-                    '-compression_level', '5',
+                    '-q:v', str(preset['webp_quality']),
+                    '-compression_level', str(preset['webp_compression']),
                     '-loop', '0',
                     output_path,
                 ]

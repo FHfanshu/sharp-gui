@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gyro Relay</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(160deg, #f7f9fc, #e8eef8);
+      }
+      .card {
+        width: min(520px, 92vw);
+        background: #fff;
+        border: 1px solid #d9e1ef;
+        border-radius: 16px;
+        padding: 18px;
+        box-shadow: 0 16px 40px rgba(18, 40, 76, 0.12);
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+      }
+      .row {
+        margin: 8px 0;
+        color: #334;
+      }
+      button {
+        width: 100%;
+        margin: 14px 0 10px;
+        border: 0;
+        border-radius: 12px;
+        padding: 12px;
+        font-size: 16px;
+        font-weight: 600;
+        color: #fff;
+        background: #0a6cff;
+      }
+      button.stop {
+        background: #d93b3b;
+      }
+      code {
+        background: #eff4ff;
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+      .hint {
+        color: #6a7488;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Phone Gyro Relay</h1>
+      <div class="row">状态: <strong id="status">待启动</strong></div>
+      <div class="row">发送: <strong id="sent">0</strong> 次</div>
+      <div class="row">alpha: <code id="alpha">0.00</code></div>
+      <div class="row">beta: <code id="beta">0.00</code></div>
+      <div class="row">gamma: <code id="gamma">0.00</code></div>
+      <button id="toggle">开始中继</button>
+      <div class="hint">在桌面端打开主页面，点 Gyro 即可读取这里上传的数据。</div>
+      <div class="hint">iOS 需要 HTTPS 且先点击按钮授权。</div>
+    </main>
+
+    <script>
+      const statusEl = document.getElementById("status");
+      const sentEl = document.getElementById("sent");
+      const alphaEl = document.getElementById("alpha");
+      const betaEl = document.getElementById("beta");
+      const gammaEl = document.getElementById("gamma");
+      const toggleBtn = document.getElementById("toggle");
+
+      let running = false;
+      let lastPushMs = 0;
+      let sentCount = 0;
+      const pushIntervalMs = 12;
+      const clientId = `relay-${Math.random().toString(36).slice(2, 10)}`;
+
+      function setStatus(text) {
+        statusEl.textContent = text;
+      }
+
+      async function pushSample(alpha, beta, gamma) {
+        const now = performance.now();
+        if (now - lastPushMs < pushIntervalMs) return;
+        lastPushMs = now;
+
+        alphaEl.textContent = Number(alpha || 0).toFixed(2);
+        betaEl.textContent = Number(beta || 0).toFixed(2);
+        gammaEl.textContent = Number(gamma || 0).toFixed(2);
+
+        try {
+          const res = await fetch("/api/gyro-stream", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            keepalive: true,
+            body: JSON.stringify({ alpha, beta, gamma, source: clientId }),
+          });
+          if (res.ok) {
+            sentCount += 1;
+            sentEl.textContent = String(sentCount);
+            setStatus("中继中");
+          } else {
+            setStatus(`上传失败(${res.status})`);
+          }
+        } catch (_) {
+          setStatus("网络错误");
+        }
+      }
+
+      function onOrientation(event) {
+        if (!running) return;
+        pushSample(event.alpha || 0, event.beta || 0, event.gamma || 0);
+      }
+
+      async function requestPermissionIfNeeded() {
+        if (typeof DeviceOrientationEvent === "undefined") {
+          setStatus("当前设备不支持陀螺仪");
+          return false;
+        }
+        if (typeof DeviceOrientationEvent.requestPermission === "function") {
+          if (!window.isSecureContext) {
+            setStatus("iOS 需要 HTTPS");
+            return false;
+          }
+          try {
+            const p = await DeviceOrientationEvent.requestPermission();
+            if (p !== "granted") {
+              setStatus("权限被拒绝");
+              return false;
+            }
+          } catch (_) {
+            setStatus("权限请求失败");
+            return false;
+          }
+        }
+        return true;
+      }
+
+      async function startRelay() {
+        const ok = await requestPermissionIfNeeded();
+        if (!ok) return;
+        running = true;
+        toggleBtn.textContent = "停止中继";
+        toggleBtn.classList.add("stop");
+        window.addEventListener("deviceorientation", onOrientation);
+        setStatus("等待传感器数据...");
+      }
+
+      function stopRelay() {
+        running = false;
+        window.removeEventListener("deviceorientation", onOrientation);
+        toggleBtn.textContent = "开始中继";
+        toggleBtn.classList.remove("stop");
+        setStatus("已停止");
+      }
+
+      toggleBtn.addEventListener("click", () => {
+        if (running) stopRelay();
+        else startRelay();
+      });
+    </script>
+  </body>
+</html>
