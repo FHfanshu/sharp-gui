@@ -170,18 +170,38 @@ if DEFAULT_CUDA_PRECISION not in VALID_PRECISIONS:
     DEFAULT_CUDA_PRECISION = 'fp16'
 
 
+def _nvidia_smi_ok(timeout: float = 3.0) -> bool:
+    """用 nvidia-smi 快速探测 GPU 是否可用，避免 CUDA 异常时阻塞。"""
+    nvidia_smi = shutil.which('nvidia-smi')
+    if not nvidia_smi:
+        return False
+    try:
+        subprocess.check_output(
+            [nvidia_smi, '--query-gpu=name', '--format=csv,noheader'],
+            text=True, stderr=subprocess.DEVNULL, timeout=timeout,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def choose_sharp_device():
     """选择 sharp 推理设备，可通过 SHARP_DEVICE 强制覆盖。"""
     forced = os.environ.get('SHARP_DEVICE', '').strip().lower()
     if forced in ('cpu', 'cuda', 'mps', 'default'):
         return forced
 
+    # 优先用 nvidia-smi 探测，避免 OOM 后 torch.cuda 调用阻塞
+    if _nvidia_smi_ok():
+        return 'cuda'
+
     try:
         import torch
-        if torch.cuda.is_available():
-            return 'cuda'
         if hasattr(torch, 'mps') and torch.mps.is_available():
             return 'mps'
+        # nvidia-smi 不可用但 torch 能检测到 CUDA（如容器环境）
+        if torch.cuda.is_available():
+            return 'cuda'
         return 'cpu'
     except Exception:
         return 'default'
@@ -290,6 +310,35 @@ def _monitor_process_memory(pid, max_rss_mb, stop_event):
 
 def _get_free_vram_mb():
     """检测当前可用 CUDA 显存 (MB)，不可用则返回 None。"""
+    # 优先使用 nvidia-smi，避免在 CUDA 状态异常时卡在 torch.cuda 调用
+    nvidia_smi = shutil.which('nvidia-smi')
+
+    if nvidia_smi:
+        try:
+            out = subprocess.check_output(
+                [nvidia_smi, '--query-gpu=memory.free', '--format=csv,noheader,nounits'],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+            values = []
+            for line in out.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    values.append(float(line))
+                except ValueError:
+                    continue
+            if values:
+                return min(values)
+        except Exception:
+            pass
+
+    # 仅在显式开启时才回退 torch 探测，避免显卡异常时阻塞
+    if os.environ.get('SHARP_VRAM_PROBE_TORCH', '0').strip() == '0':
+        return None
+
     try:
         import torch
         if torch.cuda.is_available():
